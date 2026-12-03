@@ -1,0 +1,80 @@
+name: querypilot
+
+services:
+  control:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: querypilot_control
+      POSTGRES_USER: control_bootstrap
+      POSTGRES_PASSWORD: ${QUERYPILOT_CONTROL_PASSWORD:?Set a distinct control bootstrap password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - control_data:/var/lib/postgresql/data
+    networks: [control]
+    cpus: 0.5
+    mem_limit: 384m
+    shm_size: 128m
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+
+  target:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: querypilot_workload
+      POSTGRES_USER: target_bootstrap
+      POSTGRES_PASSWORD: ${QUERYPILOT_TARGET_PASSWORD:?Set a distinct target bootstrap password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: [postgres, -c, shared_preload_libraries=pg_stat_statements, -c, compute_query_id=on]
+    volumes:
+      - target_data:/var/lib/postgresql/data
+    networks: [target]
+    cpus: 1.0
+    mem_limit: 512m
+    shm_size: 128m
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+
+  sandbox:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: querypilot_workload
+      POSTGRES_USER: sandbox_bootstrap
+      POSTGRES_PASSWORD: ${QUERYPILOT_SANDBOX_PASSWORD:?Set a distinct sandbox bootstrap password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: [postgres, -c, shared_preload_libraries=pg_stat_statements, -c, compute_query_id=on]
+    volumes:
+      - sandbox_data:/var/lib/postgresql/data
+    networks: [sandbox]
+    cpus: 1.0
+    mem_limit: 512m
+    shm_size: 128m
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+
+networks:
+  control:
+    internal: true
+  target:
+    internal: true
+  sandbox:
+    internal: true
+
+volumes:
+  control_data:
+  target_data:
+  sandbox_data:
