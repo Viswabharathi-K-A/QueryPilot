@@ -6,8 +6,9 @@ verified changes only after human approval.
 
 ## Current status
 
-Only the database deployment configuration exists. There is no application,
-agent, initialized database, workload, restricted executor, or measured result yet.
+Database deployment configuration and a startup/persistence verification script
+exist. There is no application, agent, verified initialized database, workload,
+restricted executor, or measured performance result yet.
 No advanced feature is claimed as implemented. See [progress](docs/PROGRESS.md).
 
 ## Architecture and deployment rationale
@@ -62,7 +63,7 @@ docker compose config --no-interpolate --quiet
 ```
 
 For a future approved startup, supply these variables through a secure local
-process environment or secret-management workflow:
+process environment, a local untracked `.env` file, or secret-management workflow:
 
 - `QUERYPILOT_CONTROL_PASSWORD`
 - `QUERYPILOT_TARGET_PASSWORD`
@@ -83,9 +84,8 @@ docker compose up -d control target sandbox
 docker compose ps
 ```
 
-Do not run this as part of the current configuration-only cycle. It may download
-images and creates services, networks, and volumes. There is no web application
-command yet. Health checks use `pg_isready`: readiness does not prove password
+Startup may download images and creates services, networks, and volumes. There
+is no web application command yet. Health checks use `pg_isready`: readiness does not prove password
 authentication, role restrictions, extension installation, or workload correctness.
 
 Named volumes mount at `/var/lib/postgresql/data`. Ordinary container replacement
@@ -94,6 +94,54 @@ destroys them. Do not use volume deletion as a routine reset. Volumes are not
 backups, and persistence across restart/recreation still needs runtime evidence.
 Bootstrap password environment changes do not rotate passwords in an existing
 initialized volume.
+
+### Database verification
+
+Set the three distinct bootstrap password variables in the repository-root `.env`
+file or current process environment, then run from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify_databases.ps1
+```
+
+The script uses the repository-root `.env` even when launched from another
+directory. To select another file, append `-EnvFile C:\path\to\local.env` (relative
+paths resolve from your current directory). An explicitly selected missing file
+fails immediately. Process variables override file values, following Compose's
+interpolation rules. Compose parses quoting and interpolation; use single quotes
+around literal passwords containing `$` or `#`. Keep this file out of Git.
+The resolved configuration is captured in memory to check password presence and
+uniqueness; it is never printed or written to disk. Changing `.env` does not
+rotate passwords already stored in initialized databases.
+
+The execution-policy override applies only to this child process. The script
+locates compose.yaml relative to itself. It requires a reachable Linux Docker
+engine, validates credentials are present and distinct without printing them,
+validates Compose configuration, and starts the three services with a 180-second
+readiness limit. Each database connection uses TCP password authentication and
+checks the database/user identity and PostgreSQL 17 version. Target and sandbox
+must agree on version, preloaded libraries and query-ID settings; the latter two
+must be `pg_stat_statements` and `on`. This does not create the extension.
+
+For example, a run creates `public.querypilot_verify_<random GUID>` in control,
+target and sandbox and inserts its unique marker. It recreates all three
+containers without removing named volumes, confirms that container IDs changed,
+then reads back the same markers. Only after all checks pass does it drop that
+run's verification tables. Services remain running. This interrupts existing
+connections: run it only against these local development databases while idle.
+
+Failures exit with status 1, preserve volumes, and identify the generated table
+name if cleanup may be needed. Native command output is suppressed to avoid
+credential disclosure; no automatic reset or recovery is attempted. SQL statements
+have a 10-second timeout and lock waits a 3-second timeout. Bootstrap superusers
+are used solely for this provisioning check, never as future agent credentials.
+
+Validation on December 3, 2026: PowerShell syntax and Compose structure checks
+passed. The Docker engine reports Linux when accessed outside the execution
+sandbox. The real script stopped at missing password variables before startup.
+Authenticated connections, recreation and marker survival remain **unverified**.
+This script supports assignment section 4 deployment evidence; it does not
+demonstrate agent long-term memory, network isolation or restricted permissions.
 
 ## Requirements and evidence register
 
@@ -129,6 +177,7 @@ unless explicitly noted.
 | Adversarial Evals | Three actual prompt injections — planned | None | None | No attack traces |
 | Evaluation Harness | Reproducible workload comparison — planned | None | None | No measurements |
 | Deployment / Persistence | Three PostgreSQL services and distinct named volumes — configured | compose.yaml L3–80 | services; volumes | Static validation only; image pull, startup and restart survival unverified |
+| Deployment / Persistence verification | Startup, authenticated settings checks and marker survival across container replacement — implemented, runtime pending | scripts/verify_databases.ps1 L1–105 | Invoke-Docker; Invoke-Database; main verification flow | Root .env resolution and explicit-file/process precedence checked; end-to-end persistence remains unverified; not agent memory |
 
 ## Reference documentation
 

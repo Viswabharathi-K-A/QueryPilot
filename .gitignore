@@ -1,0 +1,22 @@
+# Local credentials; keep only placeholder examples eligible for version control.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python environments and generated files.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local editor and operating-system files.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
