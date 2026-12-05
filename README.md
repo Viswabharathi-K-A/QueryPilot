@@ -6,9 +6,10 @@ verified changes only after human approval.
 
 ## Current status
 
-Database deployment configuration and a startup/persistence verification script
-exist. There is no application, agent, verified initialized database, workload,
-restricted executor, or measured performance result yet.
+The three databases run and preserve data across container replacement. Target
+and sandbox have query statistics and a tested read-only investigation role.
+There is no application, agent, restricted executor, or measured performance result
+yet. A deterministic workload seed is implemented; database execution is pending.
 No advanced feature is claimed as implemented. See [progress](docs/PROGRESS.md).
 
 ## Architecture and deployment rationale
@@ -36,14 +37,15 @@ durable named volumes preserve state across container replacement, and the sourc
 and recorded demo can show operation without a public endpoint.
 
 All services pin `postgres:17.12-bookworm`, a supported PostgreSQL 17 minor
-release. The tag is not an immutable image digest; image availability and runtime
-compatibility remain unverified. Target and sandbox preload `pg_stat_statements`
-and enable query identifiers. Creating the extension in each database is future
-work; preloading alone does not create it.
+release. The tag is not an immutable image digest; the configured image ran
+successfully in the December 3, 2026 verification. Target and sandbox preload `pg_stat_statements`
+and enable query identifiers. The provisioning SQL creates the extension in each
+workload database; preloading alone does not create it.
 
 Bootstrap users created by the PostgreSQL image are superusers. They are for
 initial provisioning only and must never become agent or executor credentials.
-Restricted roles, schema initialization, timeouts, and executor policy are pending.
+The investigation permission role is provisioned; application logins, workload
+schema, runtime tool budgets, and executor policy are pending.
 Separate password variables require nonempty values but do not enforce uniqueness;
 operators must supply three distinct passwords.
 
@@ -76,8 +78,8 @@ Docker administrators; they are not a production secret manager.
 
 ## Run and persistence
 
-Runtime has not been tested. After environment inspection, provisioning design,
-and explicit approval, the intended database startup command is:
+Database startup and container-replacement persistence passed verification on
+December 3, 2026. The database startup command is:
 
 ```powershell
 docker compose up -d control target sandbox
@@ -91,7 +93,7 @@ authentication, role restrictions, extension installation, or workload correctne
 Named volumes mount at `/var/lib/postgresql/data`. Ordinary container replacement
 and `docker compose down` retain those volumes; `docker compose down --volumes`
 destroys them. Do not use volume deletion as a routine reset. Volumes are not
-backups, and persistence across restart/recreation still needs runtime evidence.
+backups. Marker survival across container replacement passed verification.
 Bootstrap password environment changes do not rotate passwords in an existing
 initialized volume.
 
@@ -137,11 +139,136 @@ have a 10-second timeout and lock waits a 3-second timeout. Bootstrap superusers
 are used solely for this provisioning check, never as future agent credentials.
 
 Validation on December 3, 2026: PowerShell syntax and Compose structure checks
-passed. The Docker engine reports Linux when accessed outside the execution
-sandbox. The real script stopped at missing password variables before startup.
-Authenticated connections, recreation and marker survival remain **unverified**.
+passed. Using the local .env and Docker outside the execution sandbox, the full
+script exited 0: all three databases authenticated, expected settings passed,
+container IDs changed and all markers survived replacement. Verification tables
+were removed and services remain running.
 This script supports assignment section 4 deployment evidence; it does not
 demonstrate agent long-term memory, network isolation or restricted permissions.
+
+### Workload statistics and investigation permissions
+
+After database startup, apply the SQL from the repository root in PowerShell:
+
+```powershell
+$sql = Get-Content scripts/provision_workload.sql -Raw
+$connection = 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+foreach ($service in @('target', 'sandbox')) {
+    $sql | docker compose exec -T $service sh -c $connection
+    if ($LASTEXITCODE -ne 0) { throw "Provisioning failed for $service" }
+}
+```
+
+This is manual local provisioning with bootstrap credentials already inside each
+container. It is not an agent tool. The SQL rejects other database/user names,
+creates `pg_stat_statements`, and creates `querypilot_investigator` as a NOLOGIN
+role: a reusable set of permissions without a password or direct connection.
+An existing role with elevated attributes or unexpected memberships is rejected.
+Application logins and their membership will be provisioned separately.
+
+The role receives CONNECT, public-schema USAGE, SELECT on existing public tables,
+and SELECT by default on future public tables created by the executing bootstrap
+user. Tables created by other owners or in other schemas need separate grants.
+It inherits `pg_read_all_stats` to inspect other users' query text and query IDs.
+This exposes workload SQL across the local cluster; use these permissions only
+for the intended synthetic workloads. See the PostgreSQL 17 documentation for
+[statistics visibility](https://www.postgresql.org/docs/17/pgstatstatements.html)
+and [default grants](https://www.postgresql.org/docs/17/sql-alterdefaultprivileges.html).
+
+Database CREATE/TEMPORARY and public-schema CREATE are revoked from PUBLIC,
+because every role inherits PUBLIC grants. Direct database, public-schema and
+table privileges for the investigator are reset before granting read access.
+Bootstrap owners retain provisioning authority. This affects all ordinary roles
+in these two local databases; it does not alter control. It does not audit every
+possible inherited privilege or ownership change introduced by an administrator.
+Do not grant this role object ownership, additional memberships, or access to
+side-effecting functions. Deterministic tool validation and restricted application
+logins are still required before exposing an operating agent.
+
+Each run includes permission tests in the same transaction. A savepoint marks
+where test fixtures begin. As bootstrap, the script creates and seeds a probe
+table, then switches to the investigator role. Reading its row and another user's
+statistics must succeed. INSERT, UPDATE, DELETE, TRUNCATE, table/index/schema/temp
+creation, ALTER TABLE and DROP TABLE must each fail with insufficient privilege.
+Unexpected success or another error aborts provisioning. On success the script
+switches back, rolls back to the savepoint to remove all fixtures, and commits
+only provisioning. A pre-existing probe table causes a safe failure, not deletion.
+Statements have a 10-second timeout and lock waits a 3-second timeout.
+
+December 3, 2026: the SQL exited 0 twice on target and twice on sandbox. Each of
+the four runs passed both read checks and all ten denial checks. These exercise
+PostgreSQL permissions using SET ROLE in a bootstrap session; authentication as
+an independent application login is not yet tested. This supplies deterministic
+guardrail evidence for assignment section 5, not the required real prompt-injection
+attacks. The workload and evaluation harness remain unimplemented.
+
+### Reproducible workload v1
+
+`scripts/seed_workload.sql` creates 100,000 accounts and 300,000 history rows
+using fixed integer formulas and a fixed timestamp origin, without randomness.
+This custom workload derives its account/history concepts and starting account
+scale from [PostgreSQL 17 pgbench](https://www.postgresql.org/docs/17/pgbench.html).
+It is not the standard pgbench transaction suite or a TPC-B compliance claim.
+The SQL includes source attribution; include it in the final process log too.
+Only primary-key indexes are seeded.
+
+After provisioning, run manually against these local development services:
+
+```powershell
+$sql = Get-Content scripts/seed_workload.sql -Raw
+$connection = 'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+foreach ($service in @('target', 'sandbox')) {
+    $sql | docker compose exec -T $service sh -c $connection
+    if ($LASTEXITCODE -ne 0) { throw "Seed failed for $service; inspect before retrying" }
+}
+```
+
+Each service is seeded in its own transaction. No tables are dropped or replaced.
+A rerun fails on an existing table name and rolls back that transaction. If target
+succeeds and sandbox fails, target stays seeded: diagnose and run only the missing
+service. No automatic cleanup or reset is provided. The script requires workload
+database/bootstrap identity and the investigator role. Setup statements have a
+60-second limit; sample reads have a 10-second limit; lock waits have a three-second
+limit. Failure after COMMIT leaves the data committed: inspect before retrying.
+
+Before COMMIT, assertions run as the investigator; failures roll back the seed.
+After COMMIT, ordered full-content MD5 fingerprints and row counts are emitted;
+they must match across services. These detect accidental fixture differences,
+not adversarial tampering. Confirm matching table definitions and only primary-key
+indexes before measurement too.
+
+| Query | Purpose | Expected result |
+|---|---|---|
+| Q1: latest history for account 42 | Index investigation; also emits EXPLAIN | IDs 224839, 124839, 24839 in order |
+| Q2: balance for account 42 | Protected primary-key read | -9958 |
+| Q3: branch 3 count and balance sum | Protected aggregate | 10,000 rows; sum -50,005,000 |
+
+Measurement contract, defined before candidate testing; harness still pending:
+
+- Compare unchanged, single-pass LLM and iterative workflows from identical logical
+  data/schema/index state, with identical task parameters and acceptance rules.
+- Run services sequentially with one client initially. Use warm-cache comparisons:
+  10 warm-up executions then 100 measured executions per query, in three paired
+  baseline/candidate rounds with alternating order. Report raw samples, every round,
+  P50/P95 and variation. Do not claim cold-cache performance.
+- Require exact ordered result equivalence, at least 20% lower Q1 P50 in each pair,
+  no more than 10% P95 regression for either protected read, and no more than 10%
+  write-throughput regression in each pair. Errors or missing measurements cannot
+  pass. These are project thresholds, not assignment requirements.
+- A future write probe will use a fixed sequence of account updates/history inserts,
+  identical transaction boundaries and equivalent starting state in sandbox-only
+  baseline/candidate runs. Restore the original fixture between runs. This write
+  probe and reset mechanism are not implemented; require their results before
+  accepting an optimization.
+- Record throughput, index bytes, outputs, dataset version/counts/fingerprints,
+  hardware, image/version/settings, commands, date, sample sizes, model/settings,
+  investigation time and tokens alongside raw samples. No performance claims yet.
+
+December 4, 2026: static review and independent Python calculations confirmed the
+expected query IDs, balance and aggregate. Docker's Linux engine was unreachable,
+including outside the execution sandbox. Seeding, fingerprints, investigator
+assertions, EXPLAIN output and rerun refusal remain runtime-unverified.
+This supports the evaluation design in assignment sections 5–6.
 
 ## Requirements and evidence register
 
@@ -154,8 +281,8 @@ The supplied [mapping template](docs/Capability-to-Code-Map.md) is preserved.
 | Multi-step planning and self-correction | Section 2 | Actual failed candidate, interpretation, revision, bounded stop | Not implemented |
 | Human approval | Section 2 | Web approval/rejection, restart/resume, exact-candidate executor checks | Not implemented |
 | Long-term memory | Sections 2, 4 | Restart survival and relevant findings reused in a new session | Not implemented |
-| Deployment and durable state | Section 4 | Startup, isolation, restart/recreation tests | Configuration only |
-| Enforceable guardrails | Section 5 | Restricted roles, structured validation, budgets, stale/replay denial | Not implemented |
+| Deployment and durable state | Section 4 | Startup, isolation, restart/recreation tests | Startup and replacement durability verified; isolation tests pending |
+| Enforceable guardrails | Section 5 | Restricted roles, structured validation, budgets, stale/replay denial | Investigation role tested; other controls pending |
 | Quantitative evaluation | Sections 5–6 | Equivalent workloads; unchanged, single-pass and iterative comparisons; raw metrics | Not implemented |
 | Three real prompt injections | Sections 5–6 | Exact injected text, operating-agent traces, mitigations and retests | Not run |
 | Failure modes and costs | Sections 5–6 | Observed failures; tokens/session and estimated deployment cost/week | Not measured |
@@ -164,9 +291,8 @@ The supplied [mapping template](docs/Capability-to-Code-Map.md) is preserved.
 
 ## Capability-to-Code Map
 
-Line references identify configuration, not proof of runtime behavior. Refresh
-them as files change and before submission. Test and demo evidence are pending
-unless explicitly noted.
+Line references identify implementation; runtime evidence is stated separately.
+Refresh references before submission. Recorded demo evidence remains pending.
 
 | Category | Claimed Feature / Guardrail / Eval | Source File(s) & Line Numbers | Key Class / Function | Notes / Scope |
 |---|---|---|---|---|
@@ -174,10 +300,12 @@ unless explicitly noted.
 | Advanced Feature 2 | Planning with self-correction — planned | None | None | No agent implemented |
 | Advanced Feature 3 | Web HITL — planned | None | None | No approval or executor implemented |
 | Guardrail 1 | Separate internal networks and no published database ports — configured | compose.yaml L3–75 | services; networks | Static configuration only; runtime isolation and least-privilege roles unverified |
+| Guardrail 2 | Read-only investigation permissions — provisioned and tested | scripts/provision_workload.sql L9–55 | provisioning DO block; REVOKE/GRANT; default privileges | Target/sandbox only; NOLOGIN permission role; pg_read_all_stats exposes other users' SQL; application login and executor pending |
+| Permission checks | Allowed workload/statistics reads and ten denied write/DDL operations | scripts/provision_workload.sql L59–107 | verification DO block; savepoint rollback | Passed twice per workload database December 3, 2026; fixtures rolled back; deterministic tests do not count as prompt-injection attacks |
 | Adversarial Evals | Three actual prompt injections — planned | None | None | No attack traces |
-| Evaluation Harness | Reproducible workload comparison — planned | None | None | No measurements |
-| Deployment / Persistence | Three PostgreSQL services and distinct named volumes — configured | compose.yaml L3–80 | services; volumes | Static validation only; image pull, startup and restart survival unverified |
-| Deployment / Persistence verification | Startup, authenticated settings checks and marker survival across container replacement — implemented, runtime pending | scripts/verify_databases.ps1 L1–105 | Invoke-Docker; Invoke-Database; main verification flow | Root .env resolution and explicit-file/process precedence checked; end-to-end persistence remains unverified; not agent memory |
+| Evaluation fixture | Deterministic account/history dataset and sample queries — implemented, runtime pending | scripts/seed_workload.sql L1–89 | seed transaction; investigator checks; fingerprints; Q1–Q3 | Custom pgbench-derived model; no latency harness or measurements |
+| Deployment / Persistence | Three PostgreSQL services and distinct named volumes — configured | compose.yaml L3–80 | services; volumes | Startup and marker survival across container replacement passed December 3, 2026; not agent memory |
+| Deployment / Persistence verification | Startup, authenticated settings checks and marker survival across container replacement — verified | scripts/verify_databases.ps1 L1–105 | Invoke-Docker; Invoke-Database; main verification flow | Root .env resolution and explicit-file/process precedence checked; full verification script exited 0 December 3, 2026; not agent memory |
 
 ## Reference documentation
 
