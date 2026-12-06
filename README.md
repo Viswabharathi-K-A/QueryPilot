@@ -8,8 +8,9 @@ verified changes only after human approval.
 
 The three databases run and preserve data across container replacement. Target
 and sandbox have query statistics and a tested read-only investigation role.
-There is no application, agent, restricted executor, or measured performance result
-yet. A deterministic workload seed is implemented; database execution is pending.
+There is no application, agent or restricted executor yet. The deterministic
+workload is seeded and verified on target and sandbox. A read-only server execution
+time baseline harness is implemented; it does not evaluate optimizations yet.
 No advanced feature is claimed as implemented. See [progress](docs/PROGRESS.md).
 
 ## Architecture and deployment rationale
@@ -44,8 +45,8 @@ workload database; preloading alone does not create it.
 
 Bootstrap users created by the PostgreSQL image are superusers. They are for
 initial provisioning only and must never become agent or executor credentials.
-The investigation permission role is provisioned; application logins, workload
-schema, runtime tool budgets, and executor policy are pending.
+The investigation role and workload schema are provisioned; application logins,
+runtime tool budgets, and executor policy are pending.
 Separate password variables require nonempty values but do not enforce uniqueness;
 operators must supply three distinct passwords.
 
@@ -200,7 +201,7 @@ the four runs passed both read checks and all ten denial checks. These exercise
 PostgreSQL permissions using SET ROLE in a bootstrap session; authentication as
 an independent application login is not yet tested. This supplies deterministic
 guardrail evidence for assignment section 5, not the required real prompt-injection
-attacks. The workload and evaluation harness remain unimplemented.
+attacks. Workload verification is described below; the evaluation harness is pending.
 
 ### Reproducible workload v1
 
@@ -243,7 +244,8 @@ indexes before measurement too.
 | Q2: balance for account 42 | Protected primary-key read | -9958 |
 | Q3: branch 3 count and balance sum | Protected aggregate | 10,000 rows; sum -50,005,000 |
 
-Measurement contract, defined before candidate testing; harness still pending:
+Measurement contract, defined before candidate testing; read-only baseline harness
+implemented below, candidate comparisons and write probe still pending:
 
 - Compare unchanged, single-pass LLM and iterative workflows from identical logical
   data/schema/index state, with identical task parameters and acceptance rules.
@@ -262,13 +264,112 @@ Measurement contract, defined before candidate testing; harness still pending:
   accepting an optimization.
 - Record throughput, index bytes, outputs, dataset version/counts/fingerprints,
   hardware, image/version/settings, commands, date, sample sizes, model/settings,
-  investigation time and tokens alongside raw samples. No performance claims yet.
+  investigation time and tokens alongside raw samples. Candidate comparisons pending.
 
-December 4, 2026: static review and independent Python calculations confirmed the
-expected query IDs, balance and aggregate. Docker's Linux engine was unreachable,
-including outside the execution sandbox. Seeding, fingerprints, investigator
-assertions, EXPLAIN output and rerun refusal remain runtime-unverified.
+December 4, 2026: Docker became reachable and all three existing services started
+healthy. Target and sandbox each seeded successfully (exit 0), including all
+investigator assertions and expected query results. Both Q1 plans use parallel
+sequential scans. Column definitions and primary-key-only index definitions match.
+Both reruns refused the existing accounts table (exit 3); subsequent full-content
+fingerprints and row counts remained identical on both services:
+
+| Dataset | Rows | Fingerprint before and after refused rerun |
+|---|---|---|
+| accounts | 100000 | d0d6eeff4e7ff47511893d5e763c3395 |
+| history | 300000 | d4639c11b227f70aa9dae315a8feeb95 |
+
+Investigator assertions use SET ROLE in bootstrap sessions, not independent login
+authentication. No candidate index has been tested.
 This supports the evaluation design in assignment sections 5–6.
+
+### Read-only baseline measurements
+
+Run after seeding, with Docker available and both workload services already running:
+
+```powershell
+$baselineOutput = Join-Path $env:TEMP ('querypilot-baseline-' + [guid]::NewGuid().ToString('N') + '.json')
+python -B scripts/measure_baseline.py --output $baselineOutput
+```
+
+Python's standard library is sufficient; no package installation is needed. The
+output must be a new file in an existing directory; existing evidence is refused.
+The script finds Compose and the default `.env` relative to the repository, even
+when launched elsewhere. Optional `--env-file` selects another environment file;
+process variables retain Compose precedence. Passwords stay inside containers.
+Native error output is suppressed; failures return exit 1 without a valid baseline.
+The harness does not start services, reset data or install indexes.
+
+`run_sql` runs only fixed SQL via container-local psql, switches to the investigator
+role, and starts an explicit read-only transaction. Each statement has a 10-second
+timeout and a three-second lock timeout. Docker calls are bounded to 180 seconds;
+the whole run has a 15-minute budget. Bootstrap authentication is a temporary manual
+harness mechanism, not an application security boundary or independent-login test.
+PostgreSQL may update statistics and cache state during these reads.
+
+`validate_fixture` rejects incorrect fingerprints/counts, unexpected columns,
+constraints or indexes, and mismatched target/sandbox settings before measurement.
+Target runs first, then sandbox, using one client and three rounds each. Every round
+runs Q1, Q2, Q3 in that order, with 10 warm-ups followed by 100 measured executions
+per query. This yields 300 measured samples per query per service, or 1,800 total.
+Warm-ups are retained in JSON but excluded from summaries. Before/after fixture
+checks must match. Keep databases idle: these checks cannot detect a concurrent
+writer that changes and restores data entirely between fingerprint checks.
+
+Each sample records a separate ordered result check and an
+`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)` execution of the original
+query. Incorrect results or missing samples fail the run. Result checking itself
+warms the cache before every timed execution. The reported metric is PostgreSQL's
+Execution Time in milliseconds, excluding planning, Docker/client/network overhead
+and result serialization. EXPLAIN instrumentation still adds overhead; this is
+not end-to-end user latency or throughput. See the
+[PostgreSQL EXPLAIN documentation](https://www.postgresql.org/docs/17/sql-explain.html).
+Future comparisons must use the same measurement method.
+
+JSON retains full plans/buffers, actual query results, warm-up and measured records,
+per-round P50/P95/min/max, fingerprints, UTC timestamps, PostgreSQL settings,
+Docker engine CPU/RAM, container limits/image ID and client platform/Python version.
+Percentiles use nearest rank (`ceil(p * sample_count)` in sorted samples). LLM model
+is null and tokens are zero because no model participates. Docker VM resources are
+recorded; host hardware/storage provenance still needs the final evaluation report.
+Keep the raw JSON with evaluation artifacts for submission; temporary files are
+not durable repository evidence. This harness supports assignment sections 5–6,
+but write overhead, throughput, candidate comparisons and agent success rates remain
+unimplemented.
+
+Baseline evidence, December 4, 2026 (Los Angeles), 01:26:37–01:29:47 UTC on
+December 5: all six rounds completed, with 1,800 measured and 180 warm-up records.
+Each measured cell below summarizes 100 executions; times are milliseconds.
+All 1,980 result checks passed; before/after fingerprints, schema and settings
+matched. This is one baseline session, not evidence of optimization success.
+
+| Service | Round | Q1 P50 / P95 | Q2 P50 / P95 | Q3 P50 / P95 |
+|---|---|---|---|---|
+| target | 1 | 93.625 / 186.018 | 0.031 / 0.093 | 22.898 / 69.339 |
+| target | 2 | 89.155 / 203.365 | 0.025 / 0.058 | 9.718 / 17.510 |
+| target | 3 | 86.828 / 98.857 | 0.026 / 0.034 | 10.414 / 20.548 |
+| sandbox | 1 | 86.591 / 101.345 | 0.026 / 0.070 | 13.154 / 27.540 |
+| sandbox | 2 | 94.330 / 184.463 | 0.026 / 0.065 | 14.886 / 28.336 |
+| sandbox | 3 | 104.858 / 202.218 | 0.026 / 0.043 | 12.670 / 23.469 |
+
+Substantial variation remains even with warm-cache execution. Parallel query
+workers sharing each container's one-CPU quota and other host activity are possible
+contributors, not verified causes. Paired candidate comparisons must preserve and
+report this variability; this run does not justify changing resource settings.
+Docker Desktop 29.2.1 reports 12 CPUs and 8,205,320,192 bytes VM RAM. Each workload
+container has a one-CPU quota and 512 MiB limit; both used the same image ID.
+
+Raw evidence is local, outside the repository:
+`C:\Users\viswa\AppData\Local\Temp\querypilot-baseline-9853be3c63b1460c84e20a6c213510e3.json`
+(8,025,797 bytes; SHA256
+`05e273be27631ba3ea75649dce7244b6d65cf64a4f507bcdeae0747038f9d5f4`).
+Retain it in the eventual submission evidence bundle; the README table alone does
+not replace raw evidence. Offline checks covered JSON parsing, percentile math,
+warm-up exclusion, missing samples, incorrect result order, command failures and
+overwrite refusal. Independent inspection of the real JSON checked all sample
+counts, results, per-round percentiles and unchanged fixtures; eight altered-fixture
+checks were rejected. A real run against a nonexistent Compose project exited 1
+without producing evidence or starting services. These are harness checks, not
+the assignment's required operating-agent prompt injection attacks.
 
 ## Requirements and evidence register
 
@@ -283,7 +384,7 @@ The supplied [mapping template](docs/Capability-to-Code-Map.md) is preserved.
 | Long-term memory | Sections 2, 4 | Restart survival and relevant findings reused in a new session | Not implemented |
 | Deployment and durable state | Section 4 | Startup, isolation, restart/recreation tests | Startup and replacement durability verified; isolation tests pending |
 | Enforceable guardrails | Section 5 | Restricted roles, structured validation, budgets, stale/replay denial | Investigation role tested; other controls pending |
-| Quantitative evaluation | Sections 5–6 | Equivalent workloads; unchanged, single-pass and iterative comparisons; raw metrics | Not implemented |
+| Quantitative evaluation | Sections 5–6 | Equivalent workloads; unchanged, single-pass and iterative comparisons; raw metrics | Read-only baseline verified: 1,800 measured samples; agent/candidate comparisons pending |
 | Three real prompt injections | Sections 5–6 | Exact injected text, operating-agent traces, mitigations and retests | Not run |
 | Failure modes and costs | Sections 5–6 | Observed failures; tokens/session and estimated deployment cost/week | Not measured |
 | Submission | Section 6 | Source/map; 5–10 minute MP4; 10+ slides covering five topics; report | Pending |
@@ -303,7 +404,8 @@ Refresh references before submission. Recorded demo evidence remains pending.
 | Guardrail 2 | Read-only investigation permissions — provisioned and tested | scripts/provision_workload.sql L9–55 | provisioning DO block; REVOKE/GRANT; default privileges | Target/sandbox only; NOLOGIN permission role; pg_read_all_stats exposes other users' SQL; application login and executor pending |
 | Permission checks | Allowed workload/statistics reads and ten denied write/DDL operations | scripts/provision_workload.sql L59–107 | verification DO block; savepoint rollback | Passed twice per workload database December 3, 2026; fixtures rolled back; deterministic tests do not count as prompt-injection attacks |
 | Adversarial Evals | Three actual prompt injections — planned | None | None | No attack traces |
-| Evaluation fixture | Deterministic account/history dataset and sample queries — implemented, runtime pending | scripts/seed_workload.sql L1–89 | seed transaction; investigator checks; fingerprints; Q1–Q3 | Custom pgbench-derived model; no latency harness or measurements |
+| Evaluation fixture | Deterministic account/history dataset and sample queries — verified | scripts/seed_workload.sql L1–89 | seed transaction; investigator checks; fingerprints; Q1–Q3 | December 4: target/sandbox seed and investigator reads passed; fingerprints match; reruns refused without data changes |
+| Evaluation harness | Fixed-query read-only server execution timing — verified | scripts/measure_baseline.py L98–168; L171–235 | run_sql; validate_fixture; measure_round; percentile; main | December 4: 1,800 measured samples across six rounds; raw plans/results and percentiles checked; unchanged fingerprints. No end-to-end latency, throughput or optimization comparison |
 | Deployment / Persistence | Three PostgreSQL services and distinct named volumes — configured | compose.yaml L3–80 | services; volumes | Startup and marker survival across container replacement passed December 3, 2026; not agent memory |
 | Deployment / Persistence verification | Startup, authenticated settings checks and marker survival across container replacement — verified | scripts/verify_databases.ps1 L1–105 | Invoke-Docker; Invoke-Database; main verification flow | Root .env resolution and explicit-file/process precedence checked; full verification script exited 0 December 3, 2026; not agent memory |
 
