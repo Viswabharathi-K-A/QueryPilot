@@ -4,6 +4,9 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added fixed target workload-statistics inspection to scripts/inspect_workload.py.
+  Eight offline tests and a live investigator-login check passed. Statistics are
+  cumulative and query text is untrusted; no model received query text.
 - Added scripts/inspect_workload.py: fixed read-only local target schema and index
   inspection through the independently authenticated investigator login.
   Five offline tests and one target fixture metadata check passed. This is a
@@ -49,6 +52,13 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: inspect_workload_stats returned ten target statements ordered by
+  total execution time; four query texts were truncated at 512 characters.
+  Investigator identity and numeric fields passed validation. No statistics reset
+  or synthetic workload generation; the inspection itself may appear in stats.
+  Capability map: investigation / workload statistics; source
+  scripts/inspect_workload.py, STATS_SQL and inspect_workload_stats; tests
+  tests/test_inspect_workload.py, InspectTests. No agent integration claimed.
 - December 8: inspect_schema returned the expected nine fixture columns and two
   primary-key indexes as the investigator login. Five offline tests passed for
   byte-preserved credential input, CLI argument refusal, malformed output,

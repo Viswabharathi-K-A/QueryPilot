@@ -51,6 +51,33 @@ class InspectTests(unittest.TestCase):
         with patch.object(sys, 'argv', ['inspect_workload.py', 'SELECT 1']):
             self.assertEqual(tool.main(), 2)
 
+    def test_stats_empty_and_valid(self):
+        row = {'query_id': '-42', 'query_text': 'SELECT $1', 'text_truncated': False,
+               'calls': 3, 'total_exec_ms': 5.0, 'mean_exec_ms': 1.5}
+        for rows in ([], [row]):
+            data = {'database': 'querypilot_workload', 'user': 'querypilot_investigator_login',
+                    'statements': rows}
+            with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(data).encode(), b'')) as run:
+                self.assertEqual(tool.inspect_workload_stats(), data)
+                self.assertIn(b'public.pg_stat_statements', run.call_args.kwargs['input'])
+                self.assertIn(b'BEGIN READ ONLY;', run.call_args.kwargs['input'])
+
+    def test_stats_rejects_bad_data(self):
+        row = {'query_id': '42', 'query_text': 'SELECT 1', 'text_truncated': False,
+               'calls': 1, 'total_exec_ms': 5, 'mean_exec_ms': 2}
+        for rows in ([row] * 11, [{**row, 'query_text': 'x' * 513}],
+                     [{**row, 'calls': True}], [{**row, 'mean_exec_ms': -1}],
+                     [{**row, 'total_exec_ms': 1}, row], [{'query_id': '1'}]):
+            with patch.object(tool, '_read_target', return_value={'statements': rows}):
+                with self.assertRaises(tool.InspectionError): tool.inspect_workload_stats()
+
+    def test_stats_sanitizes_command_failure(self):
+        with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 1, b'', b'test-secret')):
+            with self.assertRaises(tool.InspectionError) as error: tool.inspect_workload_stats()
+            self.assertNotIn('test-secret', str(error.exception))
+
 
 if __name__ == '__main__':
     unittest.main()
