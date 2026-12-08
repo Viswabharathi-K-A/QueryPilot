@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from measure_baseline import QUERIES
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL = """
@@ -64,7 +65,7 @@ class InspectionError(Exception):
     """An inspection failed without exposing native command output."""
 
 
-def _read_target(sql):
+def _read_target(sql, *, expect_plan=False):
     """Run a caller-owned fixed query using the restricted local login."""
     password = os.environ.get('QUERYPILOT_INVESTIGATOR_PASSWORD', '')
     if not password or '\n' in password or '\r' in password:
@@ -80,13 +81,21 @@ def _read_target(sql):
     if result.returncode:
         raise InspectionError('Target inspection failed; native output suppressed')
     try:
-        data = json.loads(result.stdout)
+        if len(result.stdout) > 65536:
+            raise ValueError('Output too large')
+        output = result.stdout.decode('utf-8').strip()
+        decoder = json.JSONDecoder()
+        data, end = decoder.raw_decode(output)
+        remainder = output[end:].strip()
+        plan = json.loads(remainder) if expect_plan else None
+        if not expect_plan and remainder:
+            raise ValueError('Unexpected extra output')
         if (not isinstance(data, dict) or data.get('database') != 'querypilot_workload'
                 or data.get('user') != 'querypilot_investigator_login'):
             raise ValueError('Unexpected identity')
     except (ValueError, UnicodeDecodeError) as exc:
         raise InspectionError('Invalid inspection output') from exc
-    return data
+    return (data, plan) if expect_plan else data
 
 
 def inspect_schema():
@@ -127,13 +136,31 @@ def inspect_workload_stats():
     return data
 
 
+def inspect_plan(query_name):
+    """Explain one fixed fixture query without executing it."""
+    if not isinstance(query_name, str) or query_name not in ('Q1', 'Q2', 'Q3'):
+        raise InspectionError('Unknown fixture query')
+    sql = ("BEGIN READ ONLY; SET LOCAL statement_timeout = '10s'; "
+           "SET LOCAL lock_timeout = '3s'; "
+           "SELECT json_build_object('database',current_database(),'user',current_user); "
+           "EXPLAIN (FORMAT JSON) " + QUERIES[query_name] + "; COMMIT;")
+    _, plan = _read_target(sql, expect_plan=True)
+    if (not isinstance(plan, list) or len(plan) != 1 or not isinstance(plan[0], dict)
+            or not isinstance(plan[0].get('Plan'), dict)
+            or not isinstance(plan[0]['Plan'].get('Node Type'), str)):
+        raise InspectionError('Invalid plan output')
+    return {'query_name': query_name, 'plan': plan[0]}
+
+
 def main():
-    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1] != '--stats'):
-        print('Only --stats is supported', file=sys.stderr)
+    args = sys.argv[1:]
+    if args not in ([], ['--stats'], ['--plan', 'Q1'], ['--plan', 'Q2'], ['--plan', 'Q3']):
+        print('Use --stats or --plan Q1, Q2, or Q3', file=sys.stderr)
         return 2
     try:
-        operation = inspect_workload_stats if len(sys.argv) == 2 else inspect_schema
-        print(json.dumps(operation(), indent=2))
+        result = (inspect_schema() if not args else inspect_workload_stats()
+                  if args == ['--stats'] else inspect_plan(args[1]))
+        print(json.dumps(result, indent=2))
         return 0
     except InspectionError as exc:
         print(str(exc), file=sys.stderr)

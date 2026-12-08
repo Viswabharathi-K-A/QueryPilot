@@ -78,6 +78,36 @@ class InspectTests(unittest.TestCase):
             with self.assertRaises(tool.InspectionError) as error: tool.inspect_workload_stats()
             self.assertNotIn('test-secret', str(error.exception))
 
+    def test_plan_allowlist_and_fixed_queries(self):
+        identity = {'database': 'querypilot_workload', 'user': 'querypilot_investigator_login'}
+        plan = [{'Plan': {'Node Type': 'Seq Scan'}}]
+        output = (json.dumps(identity) + '\n' + json.dumps(plan)).encode()
+        for name in ('Q1', 'Q2', 'Q3'):
+            with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                    [], 0, output, b'')) as run:
+                self.assertEqual(tool.inspect_plan(name), {'query_name': name, 'plan': plan[0]})
+                sent = run.call_args.kwargs['input']
+                self.assertIn(tool.QUERIES[name].encode(), sent)
+                self.assertIn(b'EXPLAIN (FORMAT JSON)', sent)
+                self.assertNotIn(b'ANALYZE', sent)
+                self.assertIn(b'BEGIN READ ONLY', sent)
+        for name in ('Q4', 'SELECT 1', None):
+            with patch.object(tool.subprocess, 'run') as run:
+                with self.assertRaises(tool.InspectionError): tool.inspect_plan(name)
+                run.assert_not_called()
+
+    def test_plan_invalid_and_oversized(self):
+        identity = {'database': 'querypilot_workload', 'user': 'querypilot_investigator_login'}
+        for plan in ([], [{}], [{'Plan': {}}], 'x' * 66000):
+            output = (json.dumps(identity) + '\n' + json.dumps(plan)).encode()
+            with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, output, b'')):
+                with self.assertRaises(tool.InspectionError): tool.inspect_plan('Q1')
+
+    def test_plan_command_failure_is_sanitized(self):
+        with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, b'', b'test-secret')):
+            with self.assertRaises(tool.InspectionError) as error: tool.inspect_plan('Q1')
+            self.assertNotIn('test-secret', str(error.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

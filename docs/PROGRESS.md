@@ -4,6 +4,9 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added fixed Q1–Q3 plan inspection without ANALYZE. Eleven offline tests passed;
+  live target plans returned through the investigator login and referenced the
+  expected tables. This is plan inspection, not execution timing or agent work.
 - Added fixed target workload-statistics inspection to scripts/inspect_workload.py.
   Eight offline tests and a live investigator-login check passed. Statistics are
   cumulative and query text is untrusted; no model received query text.
@@ -52,6 +55,12 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: read-only EXPLAIN JSON for Q1, Q2 and Q3 returned top-level Limit,
+  Index Scan and Aggregate respectively; each plan referenced its expected table.
+  Eleven offline tests passed, including allowlist, malformed/oversized output,
+  absence of ANALYZE and sanitized errors. Capability map: investigation / plan
+  inspection; scripts/inspect_workload.py, inspect_plan; tests/test_inspect_workload.py,
+  InspectTests. Output is rejected above 64 KiB after subprocess capture.
 - December 8: inspect_workload_stats returned ten target statements ordered by
   total execution time; four query texts were truncated at 512 characters.
   Investigator identity and numeric fields passed validation. No statistics reset
