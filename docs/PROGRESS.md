@@ -1,9 +1,17 @@
 # QueryPilot progress
 
-Updated: 2026-12-07 (America/Los_Angeles).
+Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added scripts/inspect_workload.py: fixed read-only local target schema and index
+  inspection through the independently authenticated investigator login.
+  Five offline tests and one target fixture metadata check passed. This is a
+  fixed fixture tool, not an agent or general PostgreSQL schema inspector.
+- Provisioned querypilot_investigator_login on target and sandbox using the
+  optional SCRAM-verifier path in scripts/provision_workload.sql. Independent
+  TCP login, workload/statistics reads, role attributes and five write/DDL
+  denials passed on both databases. The script refuses an existing login.
 - Added scripts/check_model_tools.py: synthetic, bounded OpenAI Responses API
   tool-call probe with configurable model and a narrow respond interface. Offline
   tests passed; synthetic live tool-call exchange passed with GPT-6.2 Sol.
@@ -41,6 +49,23 @@ Updated: 2026-12-07 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: inspect_schema returned the expected nine fixture columns and two
+  primary-key indexes as the investigator login. Five offline tests passed for
+  byte-preserved credential input, CLI argument refusal, malformed output,
+  password validation and sanitized failures. SQL runs in a read-only transaction;
+  no independent before/after fingerprint was collected. Metadata is capped at
+  100 columns and 50 indexes; index definitions are limited to 2,048 characters.
+  Capability map: investigation / schema inspection; source
+  scripts/inspect_workload.py, SQL and inspect_schema; tests
+  tests/test_inspect_workload.py, InspectTests. Model integration remains pending.
+- December 7: target and sandbox provisioning committed; independent login
+  checks passed SELECT on 100,000 accounts and pg_stat_statements; INSERT,
+  UPDATE, DELETE, CREATE TABLE and CREATE INDEX were denied on each. An initial
+  authentication test failed because Windows text-mode stdin added CR to the
+  password; byte-preserving input passed. No password values were printed.
+  Capability map: guardrail / independent read-only login; source
+  scripts/provision_workload.sql, login_guard and login_check; scope limited to
+  these checks, not a full privilege audit or application tool policy.
 - December 7: four offline probe tests passed (tool exchange, invalid calls,
   timeout/missing usage, and budget); Python compilation and diff whitespace
   checks passed. Subsequent live probe completed in 4.666 seconds: 342 input and
@@ -129,6 +154,8 @@ Updated: 2026-12-07 (America/Los_Angeles).
 
 ## Blockers and unknowns
 
+- Provisioning consumes a precomputed SCRAM verifier; a reusable credential-safe
+  provisioning command and password rotation process remain to be documented.
 - Docker Desktop restarted December 6; sandbox healthy. Target/control remain
   stopped. Outside-sandbox Docker access is required.
 

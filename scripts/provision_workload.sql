@@ -35,6 +35,30 @@ BEGIN
 END
 $provision$;
 
+-- A caller may supply a precomputed SCRAM verifier with psql's variable input.
+-- Never supply the plaintext password to SQL. Refuse an existing login so this
+-- script cannot silently adopt a role with unknown grants or ownership.
+\if :{?investigator_verifier}
+DO $login_guard$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'querypilot_investigator_login') THEN
+        RAISE EXCEPTION 'Investigator login already exists; review it before provisioning';
+    END IF;
+END
+$login_guard$;
+SELECT format('CREATE ROLE querypilot_investigator_login LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'investigator_verifier')
+WHERE :'investigator_verifier' ~ '^SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$'
+\gexec
+DO $login_check$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'querypilot_investigator_login') THEN
+        RAISE EXCEPTION 'Invalid investigator SCRAM verifier';
+    END IF;
+END
+$login_check$;
+GRANT querypilot_investigator TO querypilot_investigator_login;
+\endif
+
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;
 
 -- PUBLIC grants also apply to the investigator, so remove creation permissions
