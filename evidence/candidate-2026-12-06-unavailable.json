@@ -1,0 +1,17 @@
+{
+  "status": "incomplete",
+  "started_utc": "2026-12-07T06:09:03.841025+00:00",
+  "candidate": "CREATE INDEX querypilot_experiment_history ON public.qp_history USING btree (aid, mtime DESC, hid DESC)",
+  "dataset": "workload-v1",
+  "model": null,
+  "llm_tokens": 0,
+  "client": "Windows-11-10.0.26300-SP0",
+  "pairs": [],
+  "thresholds": {
+    "q1_p50_improvement_min": 0.2,
+    "protected_p95_regression_max": 0.1,
+    "write_throughput_ratio_min": 0.9
+  },
+  "error": "Docker/psql failed (exit 1); native output suppressed",
+  "finished_utc": "2026-12-07T06:09:04.203207+00:00"
+}

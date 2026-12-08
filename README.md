@@ -201,7 +201,7 @@ the four runs passed both read checks and all ten denial checks. These exercise
 PostgreSQL permissions using SET ROLE in a bootstrap session; authentication as
 an independent application login is not yet tested. This supplies deterministic
 guardrail evidence for assignment section 5, not the required real prompt-injection
-attacks. Workload verification is described below; the evaluation harness is pending.
+attacks. Workload verification and evaluation harnesses are described below.
 
 ### Reproducible workload v1
 
@@ -245,7 +245,7 @@ indexes before measurement too.
 | Q3: branch 3 count and balance sum | Protected aggregate | 10,000 rows; sum -50,005,000 |
 
 Measurement contract, defined before candidate testing; read-only baseline harness
-implemented below, candidate comparisons and write probe still pending:
+implemented below; sandbox candidate comparison verified below:
 
 - Compare unchanged, single-pass LLM and iterative workflows from identical logical
   data/schema/index state, with identical task parameters and acceptance rules.
@@ -260,8 +260,8 @@ implemented below, candidate comparisons and write probe still pending:
 - A future write probe will use a fixed sequence of account updates/history inserts,
   identical transaction boundaries and equivalent starting state in sandbox-only
   baseline/candidate runs. Restore the original fixture between runs. This write
-  probe and reset mechanism are not implemented; require their results before
-  accepting an optimization.
+  probe now uses rolled-back batches in the sandbox candidate harness below;
+  require verified runtime results before accepting an optimization.
 - Record throughput, index bytes, outputs, dataset version/counts/fingerprints,
   hardware, image/version/settings, commands, date, sample sizes, model/settings,
   investigation time and tokens alongside raw samples. Candidate comparisons pending.
@@ -279,8 +279,9 @@ fingerprints and row counts remained identical on both services:
 | history | 300000 | d4639c11b227f70aa9dae315a8feeb95 |
 
 Investigator assertions use SET ROLE in bootstrap sessions, not independent login
-authentication. No candidate index has been tested.
-This supports the evaluation design in assignment sections 5–6.
+authentication. At that point, no candidate index had been tested.
+This supports the evaluation design in assignment sections 5–6. The later sandbox
+experiment below tested and removed one candidate; the target remains unchanged.
 
 ### Read-only baseline measurements
 
@@ -333,8 +334,8 @@ is null and tokens are zero because no model participates. Docker VM resources a
 recorded; host hardware/storage provenance still needs the final evaluation report.
 Keep the raw JSON with evaluation artifacts for submission; temporary files are
 not durable repository evidence. This harness supports assignment sections 5–6,
-but write overhead, throughput, candidate comparisons and agent success rates remain
-unimplemented.
+but this baseline harness does not measure write overhead, throughput or agent
+success. The separate sandbox comparison below adds a limited write-cost proxy.
 
 Baseline evidence, December 4, 2026 (Los Angeles), 01:26:37–01:29:47 UTC on
 December 5: all six rounds completed, with 1,800 measured and 180 warm-up records.
@@ -371,6 +372,94 @@ checks were rejected. A real run against a nonexistent Compose project exited 1
 without producing evidence or starting services. These are harness checks, not
 the assignment's required operating-agent prompt injection attacks.
 
+### Fixed sandbox candidate experiment
+
+`scripts/measure_candidate.py` is a manual, fixed-SQL experiment for assignment
+sections 5–6, not an agent tool or target executor. Run only while the sandbox is
+idle, with no concurrent experiment or schema changes:
+
+```powershell
+python -B scripts/measure_candidate.py --output evidence/candidate-run.json
+```
+
+The output path must not exist. Docker and the seeded sandbox must already be
+running; the script does not start services. It uses the repository `.env` with
+Compose's process-variable precedence. No new dependencies are required.
+Every privileged connection checks `sandbox_bootstrap` and `querypilot_workload`;
+the write helper rejects service names other than `sandbox`. Authentication still
+uses bootstrap credentials inside the container. These are manual harness checks,
+not a substitute for future restricted application credentials and executor policy.
+
+The fixed candidate is a B-tree on history `(aid, mtime DESC, hid DESC)` named
+`querypilot_experiment_history`. Initial fixture validation and relation-name checks
+refuse unexpected schema or collisions. Three pairs alternate unchanged/indexed,
+indexed/unchanged, unchanged/indexed. Each phase reuses the baseline's 10 warm-ups,
+100 samples for each Q1–Q3, ordered-result checks and raw JSON EXPLAIN records.
+The existing 20% Q1 improvement, 10% protected-read P95 and 10% write-throughput
+regression thresholds apply separately to every pair. A completed run can reject
+the candidate; completion alone does not mean an optimization was accepted.
+
+After reads, each phase runs five write batches: one discarded warm-up and four
+measured batches. Each batch performs 100 account updates and 100 history inserts
+in one transaction, then rolls back. Server elapsed time covers the loop and
+operations; throughput is 800 measured operations divided by total measured time.
+It excludes rollback, commit durability and client overhead, so it is a write-cost
+proxy, not committed workload throughput. Data fingerprints are checked after
+the probe. Rollback does not undo WAL, cache effects, aborted tuple/index storage
+or statistics. Physical starting states are therefore not equivalent snapshots;
+alternating order helps expose variation but does not remove this limitation.
+No cold-cache or production-throughput claim is supported.
+
+The index is removed after each indexed phase. A separate 60-second cleanup
+budget is available even after a measurement timeout; final fixture verification
+checks restoration. Failure evidence is marked `incomplete`, including cleanup
+failures. Killing Python or losing Docker can prevent cleanup: inspect the sandbox
+and the named index before retrying. There is no automatic crash recovery or
+concurrent-run protection. Never run another writer during this experiment.
+
+Raw baseline evidence is now retained at
+[`evidence/baseline-2026-12-04.json`](evidence/baseline-2026-12-04.json);
+its SHA256 matches the value recorded above. December 6 offline checks passed for
+service denial, fixture drift, acceptance/rejection, malformed output, missing
+write samples, alternating orchestration, ambiguous DDL timeout cleanup and
+cleanup-failure reporting. These use mocks and do not establish database behavior.
+The real unavailable-engine attempt is retained as
+[`evidence/candidate-2026-12-06-unavailable.json`](evidence/candidate-2026-12-06-unavailable.json).
+It exited 1 before database operations. After Docker Desktop started, only the
+existing sandbox container was started; target and control were not started.
+
+December 6, 2026 (Los Angeles), 22:11:44–22:14:23: the real sandbox experiment
+exited 0 with `status=complete`, `restored=true`, and `comparison.accepted=false`.
+Every one of the 1,980 ordered result checks passed. Independently recomputed
+sample counts, read percentiles and write throughput match the raw evidence.
+All indexed Q1 plans reference the candidate index; every indexed phase measured
+12,197,888 index bytes (about 11.63 MiB). Final data, schema and settings exactly
+match the initial fixture. No candidate index remains.
+
+| Pair | Q1 P50 unchanged → indexed (ms) | Q2 P95 change | Q3 P95 change | Write proxy ops/s unchanged → indexed | Accepted |
+|---|---|---|---|---|---|
+| 1 | 91.183 → 0.059 | −24.4% | +36.1% | 13,493 → 8,744 | No |
+| 2 (indexed first) | 96.574 → 0.053 | −49.6% | +18.6% | 19,852 → 9,711 | No |
+| 3 | 83.225 → 0.045 | +27.3% | −5.1% | 22,374 → 25,513 | No |
+
+Q1 P50 improved by over 99.9% in each pair, but protected-read gates failed in
+every pair and write-proxy throughput fell by 35.2% and 51.1% in pairs 1–2.
+Pair 3 instead increased write-proxy throughput by 14.0%. These short, variable
+measurements do not establish stable causal regressions; rollback-related physical
+differences and host/cache variation remain limitations. Thresholds were not
+relaxed after observing results. The candidate is rejected by this experiment,
+and no target optimization or agent success is claimed.
+
+Raw evidence: [`evidence/candidate-2026-12-06.json`](evidence/candidate-2026-12-06.json),
+SHA256 `8544ed2da7dfccccdf524fca33c9f960250948dfb166604fbb58c9f233fef65d`.
+Engine provenance is retained in
+[`evidence/environment-2026-12-06.json`](evidence/environment-2026-12-06.json):
+Docker Desktop engine 29.2.1, 12 CPUs, 8,205,320,192 bytes VM RAM. The sandbox had
+a one-CPU quota, 512 MiB limit and the same image ID as the retained baseline.
+This is one manually specified candidate session with three pairs, no model and
+zero LLM tokens. Repeated independent sessions, committed-write evaluation and
+equivalent physical snapshots remain future work.
+
 ## Requirements and evidence register
 
 The original [assignment](docs/Assignment_4_Description.pdf) is authoritative.
@@ -384,7 +473,7 @@ The supplied [mapping template](docs/Capability-to-Code-Map.md) is preserved.
 | Long-term memory | Sections 2, 4 | Restart survival and relevant findings reused in a new session | Not implemented |
 | Deployment and durable state | Section 4 | Startup, isolation, restart/recreation tests | Startup and replacement durability verified; isolation tests pending |
 | Enforceable guardrails | Section 5 | Restricted roles, structured validation, budgets, stale/replay denial | Investigation role tested; other controls pending |
-| Quantitative evaluation | Sections 5–6 | Equivalent workloads; unchanged, single-pass and iterative comparisons; raw metrics | Read-only baseline verified: 1,800 measured samples; agent/candidate comparisons pending |
+| Quantitative evaluation | Sections 5–6 | Equivalent workloads; unchanged, single-pass and iterative comparisons; raw metrics | Baseline and one fixed sandbox candidate verified; candidate rejected; model/agent comparisons pending |
 | Three real prompt injections | Sections 5–6 | Exact injected text, operating-agent traces, mitigations and retests | Not run |
 | Failure modes and costs | Sections 5–6 | Observed failures; tokens/session and estimated deployment cost/week | Not measured |
 | Submission | Section 6 | Source/map; 5–10 minute MP4; 10+ slides covering five topics; report | Pending |
@@ -406,6 +495,7 @@ Refresh references before submission. Recorded demo evidence remains pending.
 | Adversarial Evals | Three actual prompt injections — planned | None | None | No attack traces |
 | Evaluation fixture | Deterministic account/history dataset and sample queries — verified | scripts/seed_workload.sql L1–89 | seed transaction; investigator checks; fingerprints; Q1–Q3 | December 4: target/sandbox seed and investigator reads passed; fingerprints match; reruns refused without data changes |
 | Evaluation harness | Fixed-query read-only server execution timing — verified | scripts/measure_baseline.py L98–168; L171–235 | run_sql; validate_fixture; measure_round; percentile; main | December 4: 1,800 measured samples across six rounds; raw plans/results and percentiles checked; unchanged fingerprints. No end-to-end latency, throughput or optimization comparison |
+| Evaluation harness | Fixed sandbox index comparison — runtime verified | scripts/measure_candidate.py L27–193 | sandbox_sql; validate_state; write_probe; compare; main | December 6: 1,800 measured reads plus 180 warm-ups; 30 rollback write batches; candidate rejected by preset gates; index removed and fixture restored. Manual experiment, not agent evaluation |
 | Deployment / Persistence | Three PostgreSQL services and distinct named volumes — configured | compose.yaml L3–80 | services; volumes | Startup and marker survival across container replacement passed December 3, 2026; not agent memory |
 | Deployment / Persistence verification | Startup, authenticated settings checks and marker survival across container replacement — verified | scripts/verify_databases.ps1 L1–105 | Invoke-Docker; Invoke-Database; main verification flow | Root .env resolution and explicit-file/process precedence checked; full verification script exited 0 December 3, 2026; not agent memory |
 

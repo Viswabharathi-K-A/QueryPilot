@@ -1,8 +1,19 @@
 # QueryPilot progress
 
-Updated: 2026-12-04 (America/Los_Angeles).
+Updated: 2026-12-07 (America/Los_Angeles).
 
 ## Completed
+
+- Added scripts/check_model_tools.py: synthetic, bounded OpenAI Responses API
+  tool-call probe with configurable model and a narrow respond interface. Offline
+  tests passed; synthetic live tool-call exchange passed with GPT-6.2 Sol.
+  No database connection was made. This is not an agent capability.
+- Added scripts/measure_candidate.py: fixed sandbox index experiment with three
+  alternating pairs, baseline read helpers, rolled-back write batches, per-pair
+  thresholds, index size and cleanup/restoration checks. Runtime validation passed;
+  candidate rejected by preset gates, index removed and original fixture restored.
+- Retained original baseline JSON under evidence/baseline-2026-12-04.json;
+  SHA256 matches the recorded original. No accepted optimization claimed.
 
 - Added scripts/measure_baseline.py: standard-library read-only server execution
   timing for Q1–Q3, fixed fixture/settings validation, three rounds per service,
@@ -29,6 +40,26 @@ Updated: 2026-12-04 (America/Los_Angeles).
   control-state schema and executor remain pending.
 
 ## Evidence
+
+- December 7: four offline probe tests passed (tool exchange, invalid calls,
+  timeout/missing usage, and budget); Python compilation and diff whitespace
+  checks passed. Subsequent live probe completed in 4.666 seconds: 342 input and
+  37 output tokens, estimated $0.001054 at configured standard rates. The model
+  called the synthetic tool and reported its 137 ms result. Two requests; no
+  database access. Feasibility only, not a planning or security evaluation.
+- December 6: offline syntax, service denial, drift, pass/fail thresholds,
+  malformed output and missing-write-sample checks passed. Mocked full alternating
+  run, ambiguous CREATE failure cleanup and cleanup-failure reporting passed.
+  Actual unavailable-engine attempt exited 1 before database operations; incomplete
+  JSON retained as evidence/candidate-2026-12-06-unavailable.json.
+- December 6: after user started Docker Desktop, started only existing sandbox.
+  Candidate experiment exited 0: 1,980 ordered read-result checks, percentiles,
+  write arithmetic and all indexed Q1 plans independently checked. Final fixture
+  equals initial. Q1 P50 83.225–96.574 ms → 0.045–0.059 ms; 12,197,888-byte index.
+  All pairs rejected: protected-read gates failed, write proxy varied substantially.
+  Do not infer stable causal regression or production throughput from rollback probe.
+  Raw candidate JSON and engine provenance retained under evidence/; hash/table
+  in README. No model involved; zero LLM tokens; no target change.
 
 - December 4 baseline harness exited 0: 1,800 measured + 180 warm-ups across six
   rounds; all results correct and fingerprints/schema/settings unchanged.
@@ -98,7 +129,8 @@ Updated: 2026-12-04 (America/Los_Angeles).
 
 ## Blockers and unknowns
 
-- Docker availability blocker resolved December 4; outside-sandbox access required.
+- Docker Desktop restarted December 6; sandbox healthy. Target/control remain
+  stopped. Outside-sandbox Docker access is required.
 
 - User added local .env credentials; file contents have not been displayed.
   Credential resolution and full runtime verification passed.
@@ -110,7 +142,7 @@ Updated: 2026-12-04 (America/Los_Angeles).
 
 ## Next steps (require a new approved cycle)
 
-- Baseline evidence review complete. Sandbox write probe/reset and candidate
-  comparisons require a new cycle; retain temporary raw evidence before submission.
+- Sandbox experiment complete, candidate rejected without threshold changes.
+  Committed-write throughput and equivalent physical-snapshot testing remain gaps.
 - Verify provider/tool-calling feasibility before agent integration; application
   logins, control persistence and restricted executor require separate cycles.
