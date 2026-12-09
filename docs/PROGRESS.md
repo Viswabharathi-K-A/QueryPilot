@@ -4,6 +4,9 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added an offline bounded investigation loop and allowlisted tool dispatcher in
+  scripts/investigate.py. Fake-model tests passed; no real model, database or
+  self-correction capability has been demonstrated by this loop.
 - Added fixed Q1–Q3 plan inspection without ANALYZE. Eleven offline tests passed;
   live target plans returned through the investigator login and referenced the
   expected tables. This is plan inspection, not execution timing or agent work.
@@ -55,6 +58,12 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: five offline loop tests passed for model-selected tool order,
+  changed synthetic conclusion, tool/argument denial, failures and limits.
+  The existing eleven inspection tests also passed. Capability map: planning
+  control flow (offline only), scripts/investigate.py, investigate and dispatch;
+  tests/test_investigate.py, InvestigationTests. The deadline is checked between
+  calls, so adapters must enforce their own timeouts; token limits remain pending.
 - December 8: read-only EXPLAIN JSON for Q1, Q2 and Q3 returned top-level Limit,
   Index Scan and Aggregate respectively; each plan referenced its expected table.
   Eleven offline tests passed, including allowlist, malformed/oversized output,
