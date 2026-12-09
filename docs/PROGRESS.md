@@ -4,6 +4,8 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Completed
 
+- Added opt-in live probe evidence capture and offline checks; the December 9
+  live attempt stopped at missing API credentials before any model request.
 - Connected the bounded loop to filtered fixture inspectors in
   scripts/probe_real_investigation.py. Offline integration checks passed;
   no live model or database was used in this cycle.
@@ -73,6 +75,13 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Evidence
 
+- December 9: six runner self-tests, five loop tests and seven filter tests
+  passed. The live command exited before creating evidence or making a request:
+  OPENAI_API_KEY was absent. A separate Docker status check outside the sandbox
+  could not reach the Docker Desktop Linux engine. No live integration claim.
+  Capability map: probe and evidence capture, scripts/probe_real_investigation.py,
+  run_probe, write_probe and OfflineTests; evidence can include model-generated
+  conclusions, so it should be reviewed before sharing.
 - December 9: three runner self-tests passed using a fake model and mocked raw
   inspectors: all three filtered results reached the model, invalid arguments
   stopped before inspection, and a filter failure stopped the run. Five loop
