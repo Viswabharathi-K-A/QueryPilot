@@ -1,9 +1,12 @@
 # QueryPilot progress
 
-Updated: 2026-12-08 (America/Los_Angeles).
+Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Completed
 
+- Connected the bounded loop to filtered fixture inspectors in
+  scripts/probe_real_investigation.py. Offline integration checks passed;
+  no live model or database was used in this cycle.
 - Added fixture-specific filtering of real schema, workload stats and plans in
   scripts/real_investigation_tools.py. Offline tests and read-only local target
   checks passed; no model connection or injection-attack demonstration yet.
@@ -70,6 +73,12 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 9: three runner self-tests passed using a fake model and mocked raw
+  inspectors: all three filtered results reached the model, invalid arguments
+  stopped before inspection, and a filter failure stopped the run. Five loop
+  and seven filter tests also passed. Capability map: fixture integration,
+  scripts/probe_real_investigation.py, run_probe and OfflineTests. This is not
+  evidence of live agent behavior, self-correction or injection resistance.
 - December 8: seven filter tests passed for field removal, allowlists, hostile
   identifiers, truncated metadata, nonfinite numbers, excessive rows/depth and
   errors; eleven inspector and five loop tests passed. Local target check returned
