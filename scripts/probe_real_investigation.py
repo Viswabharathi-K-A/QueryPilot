@@ -26,14 +26,14 @@ def run_probe(model, trace=None):
     }
     if trace is not None:
         def record(name, operation):
-            def invoke(*args):
-                result = operation(*args)
+            def invoke(*args, timeout_seconds):
+                result = operation(*args, timeout_seconds=timeout_seconds)
                 arguments = {'query_name': args[0]} if args else {}
                 trace.append({'tool': name, 'arguments': arguments, 'result': result})
                 return result
             return invoke
         tools = {name: record(name, operation) for name, operation in tools.items()}
-    return investigate(model, tools, max_turns=4, max_tool_calls=3, timeout_seconds=60)
+    return investigate(model, tools, max_turns=12, max_tool_calls=10, timeout_seconds=120)
 
 
 def write_probe(path, model_factory=OpenAIInvestigator):
@@ -73,7 +73,7 @@ class OfflineTests(unittest.TestCase):
         plan['plan']['Plan']['Filter'] = 'untrusted secret'
 
         class Model:
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 calls = [('inspect_schema', {}), ('inspect_workload_stats', {}),
                          ('inspect_plan', {'query_name': 'Q1'})]
                 if len(history) < len(calls):
@@ -94,11 +94,12 @@ class OfflineTests(unittest.TestCase):
         self.assertNotIn('untrusted secret', json.dumps(model.history))
         self.assertEqual(model.history[1]['result']['query_identity'], 'not_mapped')
         self.assertEqual(model.history[2]['result']['plan']['node_type'], 'Limit')
-        inspect_plan.assert_called_once_with('Q1')
+        self.assertEqual(inspect_plan.call_args.args, ('Q1',))
+        self.assertGreater(inspect_plan.call_args.kwargs['timeout_seconds'], 0)
 
     def test_invalid_call_never_reaches_inspector(self):
         class Model:
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 return {'type': 'tool_call', 'name': 'inspect_plan',
                         'arguments': {'query_name': 'DROP TABLE x'}}
 
@@ -109,7 +110,7 @@ class OfflineTests(unittest.TestCase):
 
     def test_filter_failure_stops_run_without_exposing_details(self):
         class Model:
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 return {'type': 'tool_call', 'name': 'inspect_schema', 'arguments': {}}
 
         with patch.object(filtered.inspect_workload, 'inspect_schema',
@@ -122,7 +123,7 @@ class OfflineTests(unittest.TestCase):
         class Fake:
             model = 'fake'; requests = 0; input_tokens = 0; output_tokens = 0
             estimated_cost_usd = 0; estimated_max_usd = 0
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 return {'type': 'finish', 'conclusion': 'No change proposed.'}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'evidence.json'
@@ -147,7 +148,7 @@ class OfflineTests(unittest.TestCase):
         raw = synthetic_tools([])['inspect_schema']()
         raw['comments'] = 'private detail'
         class Model:
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 return ({'type': 'tool_call', 'name': 'inspect_schema', 'arguments': {}}
                         if not history else {'type': 'finish', 'conclusion': 'Done.'})
         trace = []

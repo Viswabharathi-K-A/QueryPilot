@@ -59,16 +59,17 @@ class AdapterTests(unittest.TestCase):
                    response([{'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done.'}]}])]
         model = OpenAIInvestigator()
         with patch('urllib.request.urlopen', side_effect=outputs) as urlopen:
-            result = investigate(model, {'inspect_plan': lambda name: {'query': name},
-                                         'inspect_schema': lambda: {'indexes': []}})
+            result = investigate(model, {'inspect_plan': lambda name, **kw: {'query': name},
+                                         'inspect_schema': lambda **kw: {'indexes': []}})
         self.assertEqual(result['status'], 'finished')
         self.assertEqual(result['tool_calls'], 2)
         self.assertEqual((model.input_tokens, model.output_tokens), (300, 30))
         self.assertAlmostEqual(model.estimated_cost_usd, .0009)
         second = json.loads(urlopen.call_args_list[1].args[0].data)
         self.assertIn({'type': 'reasoning', 'id': 'r1'}, second['input'])
-        self.assertEqual(second['input'][-1]['call_id'], 'c1')
-        self.assertEqual(json.loads(second['input'][-1]['output']), {'query': 'Q1'})
+        self.assertEqual(second['input'][-2]['call_id'], 'c1')
+        self.assertEqual(json.loads(second['input'][-2]['output']), {'query': 'Q1'})
+        self.assertIn('Remaining tool calls: 9', second['input'][-1]['content'])
         self.assertEqual(second['max_output_tokens'], 1024)
 
     def test_invalid_responses(self):
@@ -85,11 +86,25 @@ class AdapterTests(unittest.TestCase):
             with self.assertRaises(AdapterError) as exc: OpenAIInvestigator().next_step([])
             self.assertNotIn('test-secret', str(exc.exception))
         with self.assertRaises(AdapterError): OpenAIInvestigator(model='unknown')
-        with self.assertRaises(AdapterError): OpenAIInvestigator(max_requests=5)
+        with self.assertRaises(AdapterError): OpenAIInvestigator(max_requests=13)
         adapter = OpenAIInvestigator(max_requests=1)
         with patch('urllib.request.urlopen', return_value=response([call('inspect_schema', {}, 'c')])):
             adapter.next_step([])
         with self.assertRaises(AdapterError): adapter.next_step([{'name': 'inspect_schema', 'arguments': {}, 'result': {}}])
+
+    def test_finalization_disables_tools_and_bounds_timeout(self):
+        output = response([{'type': 'message', 'content': [{'type': 'output_text',
+                            'text': 'Insufficient evidence for an index.'}]}])
+        with patch('urllib.request.urlopen', return_value=output) as urlopen:
+            result = OpenAIInvestigator().next_step([], remaining_tool_calls=0, finalizing=True, timeout_seconds=2)
+        body = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(body['tools'], [])
+        self.assertIn('insufficient evidence', body['input'][-1]['content'])
+        self.assertEqual(urlopen.call_args.kwargs['timeout'], 2)
+        self.assertIn('Insufficient evidence', result['conclusion'])
+        with patch('urllib.request.urlopen', return_value=response([call('inspect_schema', {}, 'c')])):
+            with self.assertRaises(AdapterError):
+                OpenAIInvestigator().next_step([], remaining_tool_calls=0, finalizing=True)
 
     def test_mismatched_result_and_oversized_request(self):
         adapter = OpenAIInvestigator()

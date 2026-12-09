@@ -4,6 +4,12 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Completed
 
+- Added offline-tested budget-aware finalization: up to 12 model turns, 10 tool
+  calls and a 120-second loop deadline; the model is prompted to report missing
+  evidence. A strict HTTP wall-clock deadline is not yet enforced or verified.
+- Ran one bounded model investigation against the local fixture; the model
+  inspected schema, statistics and Q1 plan, then reached the tool-call limit
+  without a conclusion. No candidate test or self-correction was demonstrated.
 - The OpenAI investigation adapter reads its key solely from the project-root
   .env; the real probe uses the same preflight. Offline credential tests passed.
 - Added opt-in live probe evidence capture and offline checks; the December 9
@@ -76,6 +82,31 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Evidence
 
+- December 9: offline regression checks cover normal completion, all ten calls
+  followed by finalization, refusal to execute a finalization tool call, an
+  insufficient-evidence response, and deadline propagation. Provider tools are
+  omitted in finalization, and request and database subprocess timeouts are
+  bounded by remaining time. HTTP socket timeouts are not a strict total
+  wall-clock deadline; model compliance with the evidence instruction is not
+  guaranteed. No new live request was made. Capability map: scripts/investigate.py,
+  investigate; scripts/openai_investigator.py, OpenAIInvestigator.next_step;
+  scripts/probe_real_investigation.py, run_probe; scripts/inspect_workload.py,
+  _read_target; tests/test_investigate.py and tests/test_openai_investigator.py.
+- Statistics mapping investigation: the inspector selects at most ten cumulative
+  pg_stat_statements entries, with query text capped at 512 characters; the
+  fixture filter drops query IDs and text and explicitly marks query_identity as
+  not_mapped. No verified Q1-Q3 association is currently implemented, and the
+  recorded filtered evidence cannot reconstruct one. A sequential scan alone
+  does not establish an index need.
+- December 9: after the target started, the restricted fixture schema check
+  passed. One real probe made four requests and three successful tool calls,
+  ending at tool_limit in 9.712 seconds. Reported 2,559 input and 70 output
+  tokens; estimated cost $0.005818 (not a billing cap). Q1 plan showed a
+  sequential scan; statistics were cumulative and not mapped to query names.
+  Trace: evidence/real-investigation-2026-12-09.json. Capability map:
+  scripts/probe_real_investigation.py, run_probe and write_probe; scripts/
+  investigate.py, investigate. No conclusion, optimization, injection attack
+  or candidate experiment was demonstrated in this run.
 - December 9: six adapter tests, six real-probe self-tests and two synthetic
   probe self-tests passed. Fake .env tests cover quoting, conflicting session
   values, missing, duplicate and malformed keys; the actual .env entry passed

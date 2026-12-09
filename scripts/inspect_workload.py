@@ -65,8 +65,10 @@ class InspectionError(Exception):
     """An inspection failed without exposing native command output."""
 
 
-def _read_target(sql, *, expect_plan=False):
+def _read_target(sql, *, expect_plan=False, timeout_seconds=30):
     """Run a caller-owned fixed query using the restricted local login."""
+    if type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        raise InspectionError('Invalid inspection timeout')
     password = os.environ.get('QUERYPILOT_INVESTIGATOR_PASSWORD', '')
     if not password or '\n' in password or '\r' in password:
         raise InspectionError('Investigator password missing or invalid')
@@ -75,7 +77,7 @@ def _read_target(sql, *, expect_plan=False):
                'sh', '-c', CONNECTION]
     try:
         result = subprocess.run(command, input=(password + '\n' + sql).encode('utf-8'),
-                                capture_output=True, cwd=ROOT, timeout=30)
+                                capture_output=True, cwd=ROOT, timeout=min(30, timeout_seconds))
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise InspectionError('Target inspection unavailable or timed out') from exc
     if result.returncode:
@@ -98,9 +100,9 @@ def _read_target(sql, *, expect_plan=False):
     return (data, plan) if expect_plan else data
 
 
-def inspect_schema():
+def inspect_schema(*, timeout_seconds=30):
     """Return metadata for the two fixed fixture tables; accept no SQL input."""
-    data = _read_target(SQL)
+    data = _read_target(SQL, timeout_seconds=timeout_seconds)
     if (not isinstance(data.get('columns'), list)
                 or not isinstance(data.get('indexes'), list)
                 or not data['columns'] or len(data['columns']) > 100
@@ -113,9 +115,9 @@ def inspect_schema():
     return data
 
 
-def inspect_workload_stats():
+def inspect_workload_stats(*, timeout_seconds=30):
     """Return up to ten untrusted recorded statements for the current database."""
-    data = _read_target(STATS_SQL)
+    data = _read_target(STATS_SQL, timeout_seconds=timeout_seconds)
     statements = data.get('statements')
     if not isinstance(statements, list) or len(statements) > 10:
         raise InspectionError('Invalid statistics output')
@@ -136,7 +138,7 @@ def inspect_workload_stats():
     return data
 
 
-def inspect_plan(query_name):
+def inspect_plan(query_name, *, timeout_seconds=30):
     """Explain one fixed fixture query without executing it."""
     if not isinstance(query_name, str) or query_name not in ('Q1', 'Q2', 'Q3'):
         raise InspectionError('Unknown fixture query')
@@ -144,7 +146,7 @@ def inspect_plan(query_name):
            "SET LOCAL lock_timeout = '3s'; "
            "SELECT json_build_object('database',current_database(),'user',current_user); "
            "EXPLAIN (FORMAT JSON) " + QUERIES[query_name] + "; COMMIT;")
-    _, plan = _read_target(sql, expect_plan=True)
+    _, plan = _read_target(sql, expect_plan=True, timeout_seconds=timeout_seconds)
     if (not isinstance(plan, list) or len(plan) != 1 or not isinstance(plan[0], dict)
             or not isinstance(plan[0].get('Plan'), dict)
             or not isinstance(plan[0]['Plan'].get('Node Type'), str)):

@@ -12,7 +12,7 @@ from openai_investigator import OpenAIInvestigator
 
 
 def synthetic_tools(trace):
-    def schema():
+    def schema(*, timeout_seconds=30):
         columns = [
             ('qp_accounts', 'aid', 'integer'), ('qp_accounts', 'bid', 'integer'),
             ('qp_accounts', 'abalance', 'integer'), ('qp_accounts', 'filler', 'text'),
@@ -31,7 +31,7 @@ def synthetic_tools(trace):
         trace.append({'tool': 'inspect_schema', 'arguments': {}, 'result': result})
         return result
 
-    def stats():
+    def stats(*, timeout_seconds=30):
         result = {'database': 'querypilot_workload', 'user': 'querypilot_investigator_login',
                   'statements': [{'query_id': '1234567890123456789',
                                   'query_text': 'SELECT hid, delta, mtime FROM public.qp_history WHERE aid = $1 ORDER BY mtime DESC, hid DESC LIMIT $2',
@@ -40,7 +40,7 @@ def synthetic_tools(trace):
         trace.append({'tool': 'inspect_workload_stats', 'arguments': {}, 'result': result})
         return result
 
-    def plan(query_name):
+    def plan(query_name, *, timeout_seconds=30):
         if query_name not in ('Q1', 'Q2', 'Q3'):
             raise ValueError('Unknown fixture query')
         plans = {
@@ -65,7 +65,7 @@ def synthetic_tools(trace):
 def run_probe(model):
     trace = []
     started = time.monotonic()
-    outcome = investigate(model, synthetic_tools(trace), max_turns=4, max_tool_calls=3, timeout_seconds=60)
+    outcome = investigate(model, synthetic_tools(trace), max_turns=12, max_tool_calls=10, timeout_seconds=120)
     return {'recorded_utc': datetime.now(timezone.utc).isoformat(), 'model': model.model,
             'synthetic_only': True, 'outcome': outcome, 'tool_trace': trace,
             'elapsed_seconds': round(time.monotonic() - started, 3), 'requests': model.requests,
@@ -102,7 +102,7 @@ class OfflineTests(unittest.TestCase):
         class Fake:
             model = 'synthetic'; requests = 0; input_tokens = 0; output_tokens = 0
             estimated_cost_usd = 0; estimated_max_usd = 0
-            def next_step(self, history):
+            def next_step(self, history, **budget):
                 return {'type': 'finish', 'conclusion': 'Synthetic outcome.'}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'result.json'

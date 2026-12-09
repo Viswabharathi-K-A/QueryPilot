@@ -80,6 +80,12 @@ class RealToolFilterTests(unittest.TestCase):
         with patch.object(tools.inspect_workload, 'inspect_schema', side_effect=tools.inspect_workload.InspectionError('failed')):
             with self.assertRaises(tools.inspect_workload.InspectionError): tools.inspect_schema()
 
+    def test_timeout_propagates_to_raw_inspector(self):
+        data = self.fake['inspect_schema']()
+        with patch.object(tools.inspect_workload, 'inspect_schema', return_value=data) as inspector:
+            tools.inspect_schema(timeout_seconds=2.5)
+        inspector.assert_called_once_with(timeout_seconds=2.5)
+
 
 if __name__ == '__main__':
     unittest.main()

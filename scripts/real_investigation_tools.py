@@ -18,8 +18,8 @@ class FilterError(Exception):
     """Inspection cannot be safely reduced to the allowed fixture fields."""
 
 
-def inspect_schema():
-    data = inspect_workload.inspect_schema()
+def inspect_schema(*, timeout_seconds=30):
+    data = inspect_workload.inspect_schema(timeout_seconds=timeout_seconds)
     if not isinstance(data, dict) or data.get('possibly_truncated') is not False:
         raise FilterError('Schema missing or possibly truncated')
     columns, indexes = data.get('columns'), data.get('indexes')
@@ -52,8 +52,8 @@ def inspect_schema():
     return {'columns': selected_columns, 'indexes': selected_indexes, 'possibly_truncated': False}
 
 
-def inspect_workload_stats():
-    data = inspect_workload.inspect_workload_stats()
+def inspect_workload_stats(*, timeout_seconds=30):
+    data = inspect_workload.inspect_workload_stats(timeout_seconds=timeout_seconds)
     rows = data.get('statements') if isinstance(data, dict) else None
     if not isinstance(rows, list) or len(rows) > 10:
         raise FilterError('Unexpected workload statistics')
@@ -72,10 +72,10 @@ def inspect_workload_stats():
     return {'statements': selected, 'query_identity': 'not_mapped', 'cumulative': True}
 
 
-def inspect_plan(query_name):
+def inspect_plan(query_name, *, timeout_seconds=30):
     if not isinstance(query_name, str) or query_name not in ('Q1', 'Q2', 'Q3'):
         raise FilterError('Unknown fixture query')
-    data = inspect_workload.inspect_plan(query_name)
+    data = inspect_workload.inspect_plan(query_name, timeout_seconds=timeout_seconds)
     if not isinstance(data, dict) or data.get('query_name') != query_name or not isinstance(data.get('plan'), dict):
         raise FilterError('Unexpected plan')
     count = [0]

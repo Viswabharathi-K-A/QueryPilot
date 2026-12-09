@@ -29,6 +29,17 @@ class InspectTests(unittest.TestCase):
         self.assertIn(b'BEGIN READ ONLY;', options['input'])
         self.assertNotIn(b'test-secret\r\n', options['input'])
 
+    def test_timeout_is_bounded_by_remaining_budget(self):
+        output = {'database': 'querypilot_workload', 'user': 'querypilot_investigator_login',
+                  'columns': [{'name': 'aid'}], 'indexes': []}
+        result = subprocess.CompletedProcess([], 0, json.dumps(output).encode(), b'')
+        with patch.object(tool.subprocess, 'run', return_value=result) as run:
+            tool.inspect_schema(timeout_seconds=2.5)
+        self.assertEqual(run.call_args.kwargs['timeout'], 2.5)
+        with patch.object(tool.subprocess, 'run') as run:
+            with self.assertRaises(tool.InspectionError): tool.inspect_schema(timeout_seconds=0)
+            run.assert_not_called()
+
     def test_invalid_output_and_identity(self):
         for output in (b'not json', b'{}', b'{"database":"other"}'):
             with patch.object(tool.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, output, b'')):

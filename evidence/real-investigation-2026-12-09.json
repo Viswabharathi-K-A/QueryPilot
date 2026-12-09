@@ -1,0 +1,175 @@
+{
+  "recorded_utc": "2026-12-09T21:28:09.570089+00:00",
+  "model": "gpt-6.2-sol",
+  "outcome": {
+    "status": "tool_limit",
+    "turns": 4,
+    "tool_calls": 3
+  },
+  "tool_trace": [
+    {
+      "tool": "inspect_schema",
+      "arguments": {},
+      "result": {
+        "columns": [
+          {
+            "table_name": "qp_accounts",
+            "name": "aid",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_accounts",
+            "name": "bid",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_accounts",
+            "name": "abalance",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_accounts",
+            "name": "filler",
+            "data_type": "text",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "hid",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "aid",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "delta",
+            "data_type": "integer",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "mtime",
+            "data_type": "timestamp without time zone",
+            "not_null": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "filler",
+            "data_type": "text",
+            "not_null": true
+          }
+        ],
+        "indexes": [
+          {
+            "table_name": "qp_accounts",
+            "name": "qp_accounts_pkey",
+            "columns": [
+              "aid"
+            ],
+            "unique": true
+          },
+          {
+            "table_name": "qp_history",
+            "name": "qp_history_pkey",
+            "columns": [
+              "hid"
+            ],
+            "unique": true
+          }
+        ],
+        "possibly_truncated": false
+      }
+    },
+    {
+      "tool": "inspect_workload_stats",
+      "arguments": {},
+      "result": {
+        "statements": [
+          {
+            "calls": 2,
+            "total_exec_ms": 3.669516,
+            "mean_exec_ms": 1.834758,
+            "text_truncated": true
+          },
+          {
+            "calls": 3,
+            "total_exec_ms": 0.049235,
+            "mean_exec_ms": 0.016411666666666668,
+            "text_truncated": false
+          },
+          {
+            "calls": 3,
+            "total_exec_ms": 0.041597999999999996,
+            "mean_exec_ms": 0.013866,
+            "text_truncated": false
+          },
+          {
+            "calls": 3,
+            "total_exec_ms": 0.015552,
+            "mean_exec_ms": 0.005184,
+            "text_truncated": false
+          },
+          {
+            "calls": 2,
+            "total_exec_ms": 0.0025770000000000003,
+            "mean_exec_ms": 0.0012885000000000001,
+            "text_truncated": false
+          }
+        ],
+        "query_identity": "not_mapped",
+        "cumulative": true
+      }
+    },
+    {
+      "tool": "inspect_plan",
+      "arguments": {
+        "query_name": "Q1"
+      },
+      "result": {
+        "query_name": "Q1",
+        "plan": {
+          "node_type": "Limit",
+          "estimated_rows": 2,
+          "total_cost": 7178.77,
+          "children": [
+            {
+              "node_type": "Gather Merge",
+              "estimated_rows": 2,
+              "total_cost": 7178.77,
+              "children": [
+                {
+                  "node_type": "Sort",
+                  "estimated_rows": 1,
+                  "total_cost": 6178.52,
+                  "children": [
+                    {
+                      "node_type": "Seq Scan",
+                      "relation": "qp_history",
+                      "estimated_rows": 1,
+                      "total_cost": 6178.5
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "elapsed_seconds": 9.712,
+  "requests": 4,
+  "reported_input_tokens": 2559,
+  "reported_output_tokens": 70,
+  "estimated_cost_usd": 0.005818,
+  "estimated_max_usd": 0.169728,
+  "cost_note": "Estimate from completed responses; failed requests may have unreported usage."
+}

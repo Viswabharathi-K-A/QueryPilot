@@ -9,7 +9,7 @@ class InvestigationError(Exception):
     """A request or tool result cannot safely continue the investigation."""
 
 
-def dispatch(name, arguments, tools):
+def dispatch(name, arguments, tools, *, timeout_seconds=None):
     """Validate an allowlisted operation before invoking a supplied callable."""
     if not isinstance(arguments, dict):
         raise InvestigationError('Invalid tool arguments')
@@ -26,7 +26,8 @@ def dispatch(name, arguments, tools):
     if name not in tools or not callable(tools[name]):
         raise InvestigationError('Tool unavailable')
     try:
-        result = tools[name](*args)
+        result = (tools[name](*args) if timeout_seconds is None else
+                  tools[name](*args, timeout_seconds=timeout_seconds))
         encoded = json.dumps(result, allow_nan=False)
     except Exception as exc:
         raise InvestigationError('Tool failed or returned invalid data') from exc
@@ -35,7 +36,7 @@ def dispatch(name, arguments, tools):
     return result
 
 
-def investigate(model, tools, *, max_turns=6, max_tool_calls=5, timeout_seconds=60, clock=time.monotonic):
+def investigate(model, tools, *, max_turns=12, max_tool_calls=10, timeout_seconds=120, clock=time.monotonic):
     """Run model.next_step(history) against validated tools with bounded iterations.
 
     Time is checked between operations; adapters must enforce their own timeouts.
@@ -53,8 +54,15 @@ def investigate(model, tools, *, max_turns=6, max_tool_calls=5, timeout_seconds=
         if clock() >= deadline:
             return {'status': 'time_limit', 'turns': turn, 'tool_calls': calls}
         try:
-            step = model.next_step(history.copy())
+            remaining = deadline - clock()
+            if remaining <= 0:
+                return {'status': 'time_limit', 'turns': turn, 'tool_calls': calls}
+            finalizing = calls >= max_tool_calls or turn == max_turns - 1
+            step = model.next_step(history.copy(), remaining_tool_calls=max_tool_calls - calls,
+                                   finalizing=finalizing, timeout_seconds=remaining)
         except Exception:
+            if clock() >= deadline:
+                return {'status': 'time_limit', 'turns': turn + 1, 'tool_calls': calls}
             return {'status': 'model_error', 'turns': turn + 1, 'tool_calls': calls}
         if clock() >= deadline:
             return {'status': 'time_limit', 'turns': turn + 1, 'tool_calls': calls}
@@ -67,12 +75,17 @@ def investigate(model, tools, *, max_turns=6, max_tool_calls=5, timeout_seconds=
             return {'status': 'finished', 'conclusion': conclusion, 'turns': turn + 1, 'tool_calls': calls}
         if step.get('type') != 'tool_call':
             return {'status': 'invalid_step', 'turns': turn + 1, 'tool_calls': calls}
-        if calls >= max_tool_calls:
-            return {'status': 'tool_limit', 'turns': turn + 1, 'tool_calls': calls}
+        if finalizing:
+            return {'status': 'finalization_error', 'turns': turn + 1, 'tool_calls': calls}
         calls += 1
         try:
-            result = dispatch(step.get('name'), step.get('arguments'), tools)
+            remaining = deadline - clock()
+            if remaining <= 0:
+                return {'status': 'time_limit', 'turns': turn + 1, 'tool_calls': calls - 1}
+            result = dispatch(step.get('name'), step.get('arguments'), tools, timeout_seconds=remaining)
         except InvestigationError:
+            if clock() >= deadline:
+                return {'status': 'time_limit', 'turns': turn + 1, 'tool_calls': calls}
             return {'status': 'tool_error', 'turns': turn + 1, 'tool_calls': calls}
         if clock() >= deadline:
             return {'status': 'time_limit', 'turns': turn + 1, 'tool_calls': calls}
