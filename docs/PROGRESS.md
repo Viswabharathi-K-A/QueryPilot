@@ -4,6 +4,9 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added fixture-specific filtering of real schema, workload stats and plans in
+  scripts/real_investigation_tools.py. Offline tests and read-only local target
+  checks passed; no model connection or injection-attack demonstration yet.
 - Aligned the synthetic probe's schema, statistics and Q1–Q3 plan responses with
   the actual inspector's response shapes and fixture table/index semantics.
   Offline contract tests mock database reads; no new live model or database call.
@@ -67,6 +70,16 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: seven filter tests passed for field removal, allowlists, hostile
+  identifiers, truncated metadata, nonfinite numbers, excessive rows/depth and
+  errors; eleven inspector and five loop tests passed. Local target check returned
+  nine columns, two indexes, ten unmapped statistics rows and Q1–Q3 plan roots
+  Limit, Index Scan and Aggregate. No model call was made. Capability map:
+  deterministic fixture output filter, scripts/real_investigation_tools.py,
+  inspect_schema, inspect_workload_stats and inspect_plan; tests in
+  tests/test_real_investigation_tools.py. Query text, plan expressions and other
+  extra fields are excluded; unsupported schema/plan values fail closed. This
+  check does not replace operating-agent prompt-injection evaluations.
 - December 8: contract review found synthetic schema used tables instead of
   identity/columns/indexes, stats used query_name/mean_ms instead of the actual
   query ID/text and execution metrics, and plans flattened PostgreSQL JSON plans.
