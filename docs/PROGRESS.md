@@ -4,6 +4,9 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Added scripts/openai_investigator.py, a Responses adapter for the offline
+  investigation loop. Mocked HTTP tests cover multi-step continuation and limits;
+  no live model or database test was made for this adapter.
 - Added an offline bounded investigation loop and allowlisted tool dispatcher in
   scripts/investigate.py. Fake-model tests passed; no real model, database or
   self-correction capability has been demonstrated by this loop.
@@ -58,6 +61,12 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: four offline adapter tests passed for two tool calls and a final
+  response, continuation items/call IDs, usage, malformed responses, request
+  limits, oversized inputs and timeout handling. Capability map: model adapter
+  (offline only), scripts/openai_investigator.py, OpenAIInvestigator.next_step;
+  tests/test_openai_investigator.py, AdapterTests. Rates dated December 7; budget
+  is an estimate, not a provider billing cap. Real agent behavior remains untested.
 - December 8: five offline loop tests passed for model-selected tool order,
   changed synthetic conclusion, tool/argument denial, failures and limits.
   The existing eleven inspection tests also passed. Capability map: planning
