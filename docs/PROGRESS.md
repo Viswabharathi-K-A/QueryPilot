@@ -4,6 +4,12 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Completed
 
+- Aligned the synthetic probe's schema, statistics and Q1–Q3 plan responses with
+  the actual inspector's response shapes and fixture table/index semantics.
+  Offline contract tests mock database reads; no new live model or database call.
+- Live synthetic investigation probe completed with GPT-6.2 Sol: three selected
+  tools and a conclusion grounded in their invented results. No database accessed;
+  this does not demonstrate candidate testing or self-correction.
 - Added scripts/openai_investigator.py, a Responses adapter for the offline
   investigation loop. Mocked HTTP tests cover multi-step continuation and limits;
   no live model or database test was made for this adapter.
@@ -61,6 +67,26 @@ Updated: 2026-12-08 (America/Los_Angeles).
 
 ## Evidence
 
+- December 8: contract review found synthetic schema used tables instead of
+  identity/columns/indexes, stats used query_name/mean_ms instead of the actual
+  query ID/text and execution metrics, and plans flattened PostgreSQL JSON plans.
+  The assistant originally introduced these incorrect synthetic contracts; the
+  user identified and challenged the mismatch, prompting the correction.
+  Updated synthetic fixtures; four contract tests passed against mocked actual
+  inspector consumers, alongside 2 probe, 11 inspector, 5 loop and 4 adapter tests.
+  Original live evidence retains the old synthetic shapes and is not a live test
+  of the corrected contract. Contract map: scripts/probe_investigation.py,
+  synthetic_tools; tests/test_probe_contracts.py, ProbeContractTests. Mocked tests
+  do not verify PostgreSQL output or ensure all future SQL projection changes.
+- December 8 (Los Angeles): scripts/probe_investigation.py completed one live
+  synthetic session in 7.891 s, four requests, 1,206 input and 158 output tokens;
+  estimated $0.003992 at uncached standard rates. The model selected schema,
+  workload stats, then Q1 plan, and concluded that an index merits testing but
+  query filters must first be inspected. Raw sanitized result:
+  evidence/investigation-probe-2026-12-08.json. Two probe self-tests, four
+  adapter tests and five loop tests passed before the live run. Capability map:
+  synthetic model-directed investigation; scripts/probe_investigation.py,
+  run_probe and synthetic_tools; no real workload or self-correction claim.
 - December 8: four offline adapter tests passed for two tool calls and a final
   response, continuation items/call IDs, usage, malformed responses, request
   limits, oversized inputs and timeout handling. Capability map: model adapter

@@ -1,0 +1,60 @@
+{
+  "recorded_utc": "2026-12-09T04:27:16.308374+00:00",
+  "model": "gpt-6.2-sol",
+  "synthetic_only": true,
+  "outcome": {
+    "status": "finished",
+    "conclusion": "The fixture points to Q1 as the first query to investigate. It ran 500 times at an average of 120 ms, totaling about 60 seconds of execution time. Its plan shows a sequential scan with an estimated 100,000 rows, and `orders` has no indexes.\n\nThat makes an index worth evaluating, but the fixture doesn\u2019t show Q1\u2019s SQL or how selective its filters are. Check its filters and sort order before choosing an index, then verify the improvement with a before-and-after benchmark.",
+    "turns": 4,
+    "tool_calls": 3
+  },
+  "tool_trace": [
+    {
+      "tool": "inspect_schema",
+      "arguments": {},
+      "result": {
+        "tables": [
+          {
+            "name": "orders",
+            "columns": [
+              "customer_id",
+              "created_at"
+            ]
+          }
+        ],
+        "indexes": []
+      }
+    },
+    {
+      "tool": "inspect_workload_stats",
+      "arguments": {},
+      "result": {
+        "statements": [
+          {
+            "query_name": "Q1",
+            "calls": 500,
+            "mean_ms": 120
+          }
+        ]
+      }
+    },
+    {
+      "tool": "inspect_plan",
+      "arguments": {
+        "query_name": "Q1"
+      },
+      "result": {
+        "query_name": "Q1",
+        "node": "sequential scan",
+        "estimated_rows": 100000
+      }
+    }
+  ],
+  "elapsed_seconds": 7.891,
+  "requests": 4,
+  "reported_input_tokens": 1206,
+  "reported_output_tokens": 158,
+  "estimated_cost_usd": 0.003992,
+  "cost_note": "Estimate from reported completed responses at uncached standard rates; failed or incomplete requests may have unreported usage.",
+  "estimated_max_usd": 0.169728
+}
