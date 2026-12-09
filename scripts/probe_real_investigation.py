@@ -6,7 +6,6 @@ Without arguments this runs offline self-tests. A live run requires --output.
 import argparse
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import tempfile
 import time
@@ -15,7 +14,7 @@ from unittest.mock import patch
 
 import real_investigation_tools as filtered
 from investigate import investigate
-from openai_investigator import OpenAIInvestigator
+from openai_investigator import AdapterError, OpenAIInvestigator, read_api_key
 
 
 def run_probe(model, trace=None):
@@ -166,8 +165,10 @@ def main():
     if args.output is None:
         result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(OfflineTests))
         return 0 if result.wasSuccessful() else 1
-    if not os.environ.get('OPENAI_API_KEY'):
-        print('OPENAI_API_KEY is unavailable; no request made.')
+    try:
+        read_api_key()
+    except AdapterError:
+        print('OPENAI_API_KEY is unavailable or invalid in project .env; no request made.')
         return 1
     try:
         report = write_probe(args.output)

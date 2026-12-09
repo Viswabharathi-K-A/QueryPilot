@@ -4,6 +4,8 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Completed
 
+- The OpenAI investigation adapter reads its key solely from the project-root
+  .env; the real probe uses the same preflight. Offline credential tests passed.
 - Added opt-in live probe evidence capture and offline checks; the December 9
   live attempt stopped at missing API credentials before any model request.
 - Connected the bounded loop to filtered fixture inspectors in
@@ -38,10 +40,9 @@ Updated: 2026-12-09 (America/Los_Angeles).
   optional SCRAM-verifier path in scripts/provision_workload.sql. Independent
   TCP login, workload/statistics reads, role attributes and five write/DDL
   denials passed on both databases. The script refuses an existing login.
-- Added scripts/check_model_tools.py: synthetic, bounded OpenAI Responses API
-  tool-call probe with configurable model and a narrow respond interface. Offline
-  tests passed; synthetic live tool-call exchange passed with GPT-6.2 Sol.
-  No database connection was made. This is not an agent capability.
+- An early standalone synthetic tool-call probe passed with GPT-6.2 Sol; its
+  script was later removed after the investigation adapter and probes superseded
+  it. No database connection was made; this was not an agent capability.
 - Added scripts/measure_candidate.py: fixed sandbox index experiment with three
   alternating pairs, baseline read helpers, rolled-back write batches, per-pair
   thresholds, index size and cleanup/restoration checks. Runtime validation passed;
@@ -75,6 +76,13 @@ Updated: 2026-12-09 (America/Los_Angeles).
 
 ## Evidence
 
+- December 9: six adapter tests, six real-probe self-tests and two synthetic
+  probe self-tests passed. Fake .env tests cover quoting, conflicting session
+  values, missing, duplicate and malformed keys; the actual .env entry passed
+  format validation without displaying its value. No API call was made.
+  Capability map: scripts/openai_investigator.py, read_api_key and
+  OpenAIInvestigator.next_step; scripts/probe_real_investigation.py, main;
+  tests/test_openai_investigator.py, AdapterTests. Key validity is unverified.
 - December 9: six runner self-tests, five loop tests and seven filter tests
   passed. The live command exited before creating evidence or making a request:
   OPENAI_API_KEY was absent. A separate Docker status check outside the sandbox
@@ -160,7 +168,7 @@ Updated: 2026-12-09 (America/Los_Angeles).
   Capability map: guardrail / independent read-only login; source
   scripts/provision_workload.sql, login_guard and login_check; scope limited to
   these checks, not a full privilege audit or application tool policy.
-- December 7: four offline probe tests passed (tool exchange, invalid calls,
+- December 7: four offline tests for the since-removed probe passed (tool exchange, invalid calls,
   timeout/missing usage, and budget); Python compilation and diff whitespace
   checks passed. Subsequent live probe completed in 4.666 seconds: 342 input and
   37 output tokens, estimated $0.001054 at configured standard rates. The model

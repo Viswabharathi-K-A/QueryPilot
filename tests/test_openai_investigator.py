@@ -3,12 +3,13 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from investigate import investigate
-from openai_investigator import AdapterError, OpenAIInvestigator
+from openai_investigator import AdapterError, OpenAIInvestigator, read_api_key
 
 
 def response(output, status='completed', usage=None):
@@ -23,9 +24,34 @@ def call(name, args, call_id):
 
 class AdapterTests(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, {'OPENAI_API_KEY': 'test-secret'})
-        env.start()
-        self.addCleanup(env.stop)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.env_file = Path(directory.name) / '.env'
+        self.env_file.write_text('OPENAI_API_KEY=test-secret\n', encoding='utf-8')
+        env_path = patch('openai_investigator.ENV_FILE', self.env_file)
+        env_path.start()
+        self.addCleanup(env_path.stop)
+
+    def test_key_from_file_ignores_environment_and_accepts_quotes(self):
+        self.env_file.write_text('# comment\nOTHER=value\nOPENAI_API_KEY="file-key"\n', encoding='utf-8')
+        with patch.dict(os.environ, {'OPENAI_API_KEY': 'session-key'}):
+            self.assertEqual(read_api_key(), 'file-key')
+            with patch('urllib.request.urlopen', return_value=response([{'type': 'message', 'content':
+                    [{'type': 'output_text', 'text': 'Done.'}]}])) as urlopen:
+                OpenAIInvestigator().next_step([])
+            self.assertEqual(urlopen.call_args.args[0].get_header('Authorization'), 'Bearer file-key')
+
+    def test_missing_duplicate_and_invalid_keys_fail_without_fallback(self):
+        for content in ('OTHER=value\n', 'OPENAI_API_KEY=\n',
+                        'OPENAI_API_KEY=one\nOPENAI_API_KEY=two\n',
+                        'OPENAI_API_KEY=bad value\n', 'OPENAI_API_KEY="unclosed\n'):
+            self.env_file.write_text(content, encoding='utf-8')
+            with patch.dict(os.environ, {'OPENAI_API_KEY': 'session-key'}):
+                with self.assertRaises(AdapterError):
+                    read_api_key()
+        self.env_file.unlink()
+        with self.assertRaises(AdapterError):
+            read_api_key()
 
     def test_loop_continuation_and_usage(self):
         outputs = [response([{'type': 'reasoning', 'id': 'r1'}, call('inspect_plan', {'query_name': 'Q1'}, 'c1')]),

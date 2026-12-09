@@ -1,7 +1,7 @@
 """OpenAI Responses adapter for the bounded investigation loop."""
 
 import json
-import os
+from pathlib import Path
 from urllib import error, request
 
 
@@ -23,6 +23,33 @@ TOOLS = [
 
 class AdapterError(Exception):
     """The provider request or response cannot safely continue."""
+
+
+ENV_FILE = Path(__file__).resolve().parents[1] / '.env'
+
+
+def read_api_key():
+    """Read exactly one plain or quoted API key from the project .env file."""
+    try:
+        lines = ENV_FILE.read_text(encoding='utf-8-sig').splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise AdapterError('Unable to read project .env') from exc
+    values = []
+    for line in lines:
+        text = line.strip()
+        if not text or text.startswith('#') or '=' not in text:
+            continue
+        name, value = text.split('=', 1)
+        if name.strip() != 'OPENAI_API_KEY':
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
+            value = value[1:-1]
+        values.append(value)
+    if (len(values) != 1 or not values[0] or
+            any(ch.isspace() or ord(ch) < 33 or ord(ch) > 126 or ch in '"\'' for ch in values[0])):
+        raise AdapterError('Invalid or missing OPENAI_API_KEY in project .env')
+    return values[0]
 
 
 class OpenAIInvestigator:
@@ -74,9 +101,7 @@ class OpenAIInvestigator:
             self.items.append({'type': 'function_call_output', 'call_id': self.pending['call_id'],
                                'output': output})
             self.pending = None
-        key = os.environ.get('OPENAI_API_KEY')
-        if not key:
-            raise AdapterError('OPENAI_API_KEY missing')
+        key = read_api_key()
         body = {'model': self.model, 'input': self.items, 'tools': TOOLS,
                 'parallel_tool_calls': False, 'max_output_tokens': MAX_OUTPUT_TOKENS,
                 'reasoning': {'effort': 'low'}, 'store': False}
